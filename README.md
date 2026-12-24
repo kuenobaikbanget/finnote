@@ -20,9 +20,7 @@
 
 <h3 align="center"><a href="https://github.com/kuenobaikbanget/finnote/releases/latest"><ins>Download APK</ins></a> &nbsp;·&nbsp; <a href="#fitur"><ins>Fitur</ins></a> &nbsp;·&nbsp; <a href="#pengembangan"><ins>Pengembangan</ins></a></h3>
 
-<p align="center"><img src="docs/assets/finnote-hero-energetic.gif" width="300" alt="FinNote Motion Preview" /></p>
-
-<p align="center"><sub><a href="docs/assets/finnote-promo-9x16.mp4">Tonton versi HD dengan audio (MP4)</a></sub></p>
+<p align="center"><img src="docs/assets/hero.gif" width="300" alt="FinNote Motion Preview" /></p>
 
 ## Fitur
 
