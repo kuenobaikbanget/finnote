@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="16dp"
+    android:layout_marginBottom="8dp"
+    android:gravity="center_vertical"
+    android:minHeight="48dp"
+    android:orientation="horizontal">
+
+    <TextView
+        android:id="@+id/rutinSectionTitle"
+        style="@style/RutinLabel"
+        android:layout_width="0dp"
+        android:layout_weight="1"
+        android:fontFamily="@font/inter_bold"
+        android:textSize="16sp" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/rutinSelectAll"
+        style="@style/Widget.MaterialComponents.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:fontFamily="@font/inter_medium"
+        android:letterSpacing="0"
+        android:minHeight="48dp"
+        android:paddingHorizontal="8dp"
+        android:text="@string/rutin_select_all"
+        android:textAllCaps="false"
+        android:textColor="@color/action_green_accessible"
+        android:textSize="13sp"
+        android:visibility="gone" />
+</LinearLayout>

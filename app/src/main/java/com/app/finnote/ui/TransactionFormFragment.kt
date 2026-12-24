@@ -5,52 +5,58 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.inputmethod.EditorInfo
-import android.view.HapticFeedbackConstants
+import android.view.inputmethod.InputMethodManager
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.PathInterpolator
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.fragment.app.viewModels
 import com.app.finnote.R
-import com.app.finnote.data.DataStore
+import com.app.finnote.MainActivity
+import com.app.finnote.ui.component.NumericKeypadView
+import com.app.finnote.ui.component.StatusPillView
 import com.app.finnote.model.Transaction
+import com.app.finnote.ui.haptic.AppHaptics
+import com.app.finnote.ui.haptic.HapticEvent
+import com.app.finnote.ui.haptic.setOnHapticClickListener
+import com.app.finnote.ui.viewmodel.TransactionSaveState
+import com.app.finnote.ui.viewmodel.TransactionViewModel
+import com.app.finnote.ui.viewmodel.vmFactory
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.Chip
+import com.app.finnote.model.ExpenseCategories
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.textfield.TextInputLayout
-import java.text.NumberFormat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
 class TransactionFormFragment : Fragment() {
-    private val primaryExpenseCategories = listOf(
-        "Makan & Minum",
-        "Transport",
-        "Belanja",
-        "Tagihan",
-        MORE_CATEGORY
-    )
-    private val secondaryExpenseCategories = listOf(
-        "Kos/Sewa",
-        "Pendidikan",
-        "Hiburan",
-        "Kesehatan",
-        "Hadiah",
-        "Lainnya"
-    )
+    private val primaryExpenseCategories = ExpenseCategories.primary + MORE_CATEGORY
+    private val secondaryExpenseCategories = ExpenseCategories.secondary
     private val incomeCategories = listOf(
         "Gaji",
         "Freelance",
@@ -59,22 +65,46 @@ class TransactionFormFragment : Fragment() {
         "Jual Barang",
         "Lainnya"
     )
+    private val categoryIcons = mapOf(
+        "Makan & Minum" to R.drawable.ic_cat_food,
+        "Transport" to R.drawable.ic_cat_transport,
+        "Belanja" to R.drawable.ic_cat_shopping,
+        "Tagihan" to R.drawable.ic_cat_bills,
+        "Kos/Sewa" to R.drawable.ic_cat_home,
+        "Pendidikan" to R.drawable.ic_cat_education,
+        "Hiburan" to R.drawable.ic_cat_entertainment,
+        "Kesehatan" to R.drawable.ic_cat_health,
+        "Hadiah" to R.drawable.ic_cat_gift,
+        "Gaji" to R.drawable.ic_cat_salary,
+        "Freelance" to R.drawable.ic_cat_freelance,
+        "Uang Saku" to R.drawable.ic_cat_allowance,
+        "Bonus" to R.drawable.ic_cat_bonus,
+        "Jual Barang" to R.drawable.ic_cat_sell,
+        "Lainnya" to R.drawable.ic_cat_other
+    )
 
     private var transactionType = TYPE_EXPENSE
     private var selectedCategory: String? = null
     private var isCategoryExpanded = false
-    private var isDirty = false
+    private var initialFormState: FormState? = null
     private var isRestoringDraft = false
-    private var isFormattingAmount = false
     private var hasAttemptedSave = false
+    private val isSaving: Boolean
+        get() = viewModel.saveState.value is TransactionSaveState.Saving
+    private var isLoading = false
+    private var loadFailed = false
+    private var isNavigating = false
     private var discardDialog: BottomSheetDialog? = null
+    private var draftState: Bundle? = null
     private var editTransactionId: Int = -1
     private var isEditMode: Boolean = false
     private val selectedDate = Calendar.getInstance()
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
     private val displayDateFormat = SimpleDateFormat("dd MMMM yyyy", Locale.forLanguageTag("id-ID"))
-    private val amountFormat = NumberFormat.getNumberInstance(Locale.forLanguageTag("id-ID"))
+    private val rupiahInput = RupiahAmountInput()
     private val delightInterpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+
+    private val viewModel: TransactionViewModel by viewModels { vmFactory }
 
     private lateinit var typeToggle: MaterialButtonToggleGroup
     private lateinit var btnExpense: MaterialButton
@@ -95,8 +125,16 @@ class TransactionFormFragment : Fragment() {
     private lateinit var tvAmountError: TextView
     private lateinit var tvTitleError: TextView
     private lateinit var tvCategoryError: TextView
+    private lateinit var tvSaveError: TextView
     private lateinit var saveBar: View
     private lateinit var btnSave: MaterialButton
+    private lateinit var numericKeypad: NumericKeypadView
+    private var isSystemImeVisible = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        draftState = savedInstanceState?.getBundle(KEY_DRAFT)
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -109,11 +147,61 @@ class TransactionFormFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         bindViews(view)
+        configureTypeLayout()
         applyInsets(view)
-        setupInitialState(savedInstanceState)
+        setupInitialState(draftState)
+        initialFormState = draftState?.getBundle(KEY_INITIAL_STATE)?.let(FormState::fromBundle)
+            ?: captureFormState()
         setupListeners(view)
-        restoreDraft(savedInstanceState)
+        restoreDraft(draftState)
         updateSaveState()
+        view.limitTransactionContentWidth(header = view.findViewById(R.id.headerContainer),
+            content = view.findViewById(R.id.addTransactionContent), footer = saveBar)
+        viewModel.saveState.observe(viewLifecycleOwner) {
+            updateSaveState()
+            renderTransactionStatus()
+            val feedback = viewModel.consumeSaveFeedback()
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                when (feedback) {
+                    is TransactionSaveState.Saved -> AppHaptics.perform(view, HapticEvent.Success)
+                    TransactionSaveState.Failed -> AppHaptics.perform(view, HapticEvent.Error)
+                    else -> Unit
+                }
+            }
+            completeSavedTransactionIfReady()
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                renderTransactionStatus()
+                completeSavedTransactionIfReady()
+            }
+        }
+        // Android restores the view hierarchy after onViewCreated; those callbacks are not edits.
+        isRestoringDraft = true
+    }
+
+    override fun onViewStateRestored(savedInstanceState: Bundle?) {
+        super.onViewStateRestored(savedInstanceState)
+        isRestoringDraft = false
+        updateSaveState()
+    }
+
+    private fun configureTypeLayout() {
+        // ToggleGroup forces single-line children during inflation; restore wrapping explicitly.
+        btnExpense.maxLines = 2
+        btnExpense.ellipsize = null
+        btnIncome.maxLines = 2
+        btnIncome.ellipsize = null
+        val configuration = resources.configuration
+        if (configuration.fontScale >= 1.3f && configuration.screenWidthDp < 480) {
+            typeToggle.orientation = LinearLayout.VERTICAL
+            btnExpense.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            btnIncome.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
     }
 
     private fun bindViews(view: View) {
@@ -136,22 +224,32 @@ class TransactionFormFragment : Fragment() {
         tvAmountError = view.findViewById(R.id.tvAmountError)
         tvTitleError = view.findViewById(R.id.tvTitleError)
         tvCategoryError = view.findViewById(R.id.tvCategoryError)
+        tvSaveError = view.findViewById(R.id.tvSaveError)
         saveBar = view.findViewById(R.id.saveBar)
         btnSave = view.findViewById(R.id.btnSaveTransaction)
+        numericKeypad = view.findViewById(R.id.numericKeypad)
     }
 
     private fun applyInsets(view: View) {
         val header = view.findViewById<View>(R.id.headerContainer)
-        val content = view.findViewById<View>(R.id.addTransactionContent)
+        val windowLocation = IntArray(2)
         val initialHeaderPaddingTop = header.paddingTop
         val initialHeaderHeight = header.layoutParams.height
-        val initialContentPaddingBottom = content.paddingBottom
-        val initialSaveBarPaddingBottom = saveBar.paddingBottom
+        val initialPaddingBottom = view.paddingBottom
+        val initialSaveBarBottom = saveBar.paddingBottom
 
-        ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(view) { form, insets ->
             val statusBars = insets.getInsets(WindowInsetsCompat.Type.statusBars())
             val navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val isKeyboardVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            form.getLocationInWindow(windowLocation)
+            val keyboardOverlap = if (isKeyboardVisible) {
+                (windowLocation[1] + form.height - (form.rootView.height - ime.bottom))
+                    .coerceAtLeast(0)
+            } else {
+                0
+            }
             header.setPadding(
                 header.paddingLeft,
                 initialHeaderPaddingTop + statusBars.top,
@@ -163,42 +261,75 @@ class TransactionFormFragment : Fragment() {
                     height = initialHeaderHeight + statusBars.top
                 }
             }
-            content.setPadding(
-                content.paddingLeft,
-                content.paddingTop,
-                content.paddingRight,
-                initialContentPaddingBottom
+            form.setPadding(
+                form.paddingLeft,
+                form.paddingTop,
+                form.paddingRight,
+                initialPaddingBottom + keyboardOverlap
             )
+            isSystemImeVisible = isKeyboardVisible
+            if (isKeyboardVisible && numericKeypad.isOpen()) {
+                numericKeypad.hide(clearFocus = false, animate = false)
+            }
+            numericKeypad.applyBottomInset(navBars.bottom)
+            updateBottomChromeVisibility()
             saveBar.setPadding(
                 saveBar.paddingLeft,
                 saveBar.paddingTop,
                 saveBar.paddingRight,
-                initialSaveBarPaddingBottom + maxOf(navBars.bottom, ime.bottom)
+                initialSaveBarBottom + navBars.bottom
             )
             insets
         }
         ViewCompat.requestApplyInsets(view)
     }
 
+    private fun updateBottomChromeVisibility() {
+        val formView = view ?: return
+        if (saveBar.parent === formView) {
+            saveBar.visibility = if (isSystemImeVisible || numericKeypad.isOpen()) View.GONE else View.VISIBLE
+        }
+    }
+
+    private fun scrollAmountIntoView() {
+        val scroll = view?.findViewById<NestedScrollView>(R.id.addTransactionScroll) ?: return
+        scroll.post {
+            if (view == null) return@post
+            scroll.smoothScrollTo(0, (amountCard.top - 12.dpToPxInt()).coerceAtLeast(0))
+        }
+    }
+
     private fun setupInitialState(savedInstanceState: Bundle?) {
         editTransactionId = arguments?.getInt(ARG_TRANSACTION_ID, -1) ?: -1
         isEditMode = editTransactionId != -1
 
-        if (isEditMode && savedInstanceState == null) {
-            val existing = DataStore.getTransactionById(editTransactionId)
-            if (existing != null) {
-                transactionType = existing.type
-                selectedCategory = existing.category
-                etTitle.setText(existing.title)
-                etAmount.setText(amountFormat.format(existing.amount.toLong()))
-                etDescription.setText(existing.description)
-                
-                try {
-                    val parsed = dateFormat.parse(existing.date)
-                    if (parsed != null) {
-                        selectedDate.time = parsed
+        if (isEditMode && (savedInstanceState == null || savedInstanceState.getBoolean(KEY_LOADING))) {
+            isLoading = true
+            viewLifecycleOwner.lifecycleScope.launch {
+                val existing = viewModel.getTransactionById(editTransactionId)
+                isLoading = false
+                loadFailed = existing == null
+                if (existing != null) {
+                    isRestoringDraft = true
+                    transactionType = existing.type
+                    selectedCategory = existing.category
+                    isCategoryExpanded = transactionType == TYPE_EXPENSE && selectedCategory in secondaryExpenseCategories
+                    etTitle.setText(existing.title)
+                    etAmount.setText(rupiahInput.format(existing.amount.toLong()))
+                    etDescription.setText(existing.description)
+                    runCatching { dateFormat.parse(existing.date) }.getOrNull()?.let {
+                        selectedDate.time = it
                     }
-                } catch (_: Exception) {}
+                    etDate.setText(formatDateLabel())
+                    typeToggle.check(if (transactionType == TYPE_INCOME) R.id.btnTypeIncome else R.id.btnTypeExpense)
+                    renderCategoryHeaderValue()
+                    renderCategoryChips()
+                    updateTypeButtonAccessibility()
+                    updateDateA11yLabel()
+                    isRestoringDraft = false
+                    initialFormState = captureFormState()
+                }
+                updateSaveState()
             }
         }
 
@@ -211,20 +342,17 @@ class TransactionFormFragment : Fragment() {
         val tvHeaderTitle = view?.findViewById<TextView>(R.id.tvHeaderTitle)
         if (isEditMode) {
             tvHeaderTitle?.setText(R.string.edit_transaction_title)
-            if (selectedCategory != null) {
-                tvCategoryValue.text = selectedCategory
-                tvCategoryValue.setTextColor(ContextCompat.getColor(requireContext(), R.color.black))
-            }
         } else {
             tvHeaderTitle?.setText(R.string.add_transaction_title)
         }
 
+        renderCategoryHeaderValue()
         renderCategoryChips()
-        updateTypeButtonColors()
+        updateTypeButtonAccessibility()
     }
 
     private fun setupListeners(view: View) {
-        view.findViewById<ImageView>(R.id.btnBack).setOnClickListener {
+        view.findViewById<ImageView>(R.id.btnBack).setOnHapticClickListener {
             handleBack()
         }
         requireActivity().onBackPressedDispatcher.addCallback(
@@ -241,26 +369,52 @@ class TransactionFormFragment : Fragment() {
             val newTransactionType = if (checkedId == R.id.btnTypeIncome) TYPE_INCOME else TYPE_EXPENSE
             transactionType = newTransactionType
             if (isRestoringDraft) {
-                updateTypeButtonColors()
+                updateTypeButtonAccessibility()
                 return@addOnButtonCheckedListener
             }
             selectedCategory = null
             isCategoryExpanded = false
-            markDirty()
-            tvCategoryValue.text = getString(R.string.add_transaction_category_placeholder)
-            tvCategoryValue.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_muted_accessible))
+            clearSaveError()
+            renderCategoryHeaderValue()
             tvCategoryError.visibility = View.GONE
             renderCategoryChips()
-            updateTypeButtonColors()
+            updateTypeButtonAccessibility()
             updateSaveState()
         }
 
-        etAmount.addTextChangedListener(amountWatcher)
+        btnExpense.setOnHapticClickListener { }
+        btnIncome.setOnHapticClickListener { }
+        rupiahInput.bind(etAmount) {
+            if (etAmount.hasFocus()) {
+                tvAmountError.visibility = View.GONE
+                ViewCompat.setStateDescription(tilAmount, null)
+            }
+            clearSaveError()
+            updateSaveState()
+        }
         etTitle.addTextChangedListener(formWatcher)
         etDescription.addTextChangedListener(formWatcher)
-        etAmount.setOnFocusChangeListener { _, hasFocus ->
-            if (!hasFocus) validateAmount(showError = true)
-        }
+        numericKeypad.attachTo(
+            field = etAmount,
+            maxAmount = MAX_AMOUNT,
+            actionLabel = getString(R.string.keypad_next),
+            onAction = {
+                etTitle.requestFocus()
+                ContextCompat.getSystemService(requireContext(), InputMethodManager::class.java)
+                    ?.showSoftInput(etTitle, InputMethodManager.SHOW_IMPLICIT)
+            },
+            onFocusChanged = { hasFocus ->
+                if (!hasFocus) {
+                    validateAmount(showError = true)
+                } else {
+                    scrollAmountIntoView()
+                }
+            },
+            onVisibilityChanged = { visible ->
+                updateBottomChromeVisibility()
+                if (visible) scrollAmountIntoView()
+            }
+        )
         etTitle.setOnFocusChangeListener { _, hasFocus ->
             if (!hasFocus) validateTitle(showError = true)
         }
@@ -272,7 +426,8 @@ class TransactionFormFragment : Fragment() {
                 false
             }
         }
-        dateRow.setOnClickListener { showDatePicker() }
+        dateRow.setOnHapticClickListener { showDatePicker() }
+        etDate.setOnHapticClickListener { showDatePicker() }
         btnSave.setOnClickListener {
             playSavePressDelight()
             saveTransaction()
@@ -292,84 +447,146 @@ class TransactionFormFragment : Fragment() {
         renderCategoryChips()
     }
 
+    private fun currentCategoryPalette(): CategoryChipPalette {
+        return if (transactionType == TYPE_INCOME) {
+            CategoryChipPalette(
+                bgRes = R.color.add_transaction_category_income_bg,
+                strokeRes = R.color.add_transaction_category_income_stroke,
+                textRes = R.color.add_transaction_category_income_text,
+                iconRes = R.color.add_transaction_category_income_icon,
+                badgeBgRes = R.color.income_tint,
+                badgeTextRes = R.color.selected_income
+            )
+        } else {
+            CategoryChipPalette(
+                bgRes = R.color.add_transaction_category_expense_bg,
+                strokeRes = R.color.add_transaction_category_expense_stroke,
+                textRes = R.color.add_transaction_category_expense_text,
+                iconRes = R.color.add_transaction_category_expense_icon,
+                badgeBgRes = R.color.expense_tint,
+                badgeTextRes = R.color.selected_expense
+            )
+        }
+    }
+
+    private fun renderCategoryHeaderValue() {
+        val category = selectedCategory?.takeIf { it.isNotBlank() }
+        if (category == null) {
+            tvCategoryValue.text = getString(R.string.add_transaction_category_placeholder)
+            tvCategoryValue.background = null
+            tvCategoryValue.backgroundTintList = null
+            tvCategoryValue.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_muted_accessible))
+            tvCategoryValue.setPadding(0, 0, 0, 0)
+            return
+        }
+
+        val palette = currentCategoryPalette()
+        val horizontalPadding = 10.dpToPxInt()
+        val verticalPadding = 4.dpToPxInt()
+        tvCategoryValue.text = category
+        tvCategoryValue.setBackgroundResource(R.drawable.bg_category_badge)
+        tvCategoryValue.backgroundTintList = ContextCompat.getColorStateList(requireContext(), palette.badgeBgRes)
+        tvCategoryValue.setTextColor(ContextCompat.getColor(requireContext(), palette.badgeTextRes))
+        tvCategoryValue.setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
+    }
+
+    private fun updateCategoryChipStroke(chip: Chip, isChecked: Boolean) {
+        val strokeDimen = if (isChecked) {
+            R.dimen.add_transaction_chip_stroke_selected
+        } else {
+            R.dimen.add_transaction_chip_stroke
+        }
+        chip.chipStrokeWidth = resources.getDimension(strokeDimen)
+    }
+
     private fun renderCategoryChips() {
+        val context = requireContext()
+        val palette = currentCategoryPalette()
+        val interMedium = ResourcesCompat.getFont(context, R.font.inter_medium)
+        val iconSize = resources.getDimension(R.dimen.add_transaction_chip_icon_size)
+        val horizontalPadding = resources.getDimension(R.dimen.add_transaction_chip_padding_horizontal)
+        val iconPadding = resources.getDimension(R.dimen.add_transaction_chip_icon_padding)
+        val chipRadius = resources.getDimension(R.dimen.add_transaction_chip_radius)
+
         chipGroupCategory.removeAllViews()
         getVisibleCategories().forEach { category ->
             val isMoreAction = transactionType == TYPE_EXPENSE && !isCategoryExpanded && category == MORE_CATEGORY
-            val chip = Chip(requireContext()).apply {
-                text = category
+            val chip = Chip(context).apply {
+                text = if (isMoreAction) getString(R.string.add_transaction_category_more_label) else category
                 isCheckable = !isMoreAction
+                setEnsureMinTouchTargetSize(true)
                 minHeight = resources.getDimensionPixelSize(R.dimen.add_transaction_chip_min_height)
+                chipMinHeight = resources.getDimension(R.dimen.add_transaction_chip_min_height)
                 shapeAppearanceModel = shapeAppearanceModel.toBuilder()
-                    .setAllCornerSizes(resources.getDimension(R.dimen.add_transaction_chip_radius))
+                    .setAllCornerSizes(chipRadius)
                     .build()
-                setTextColor(ContextCompat.getColorStateList(requireContext(), R.color.add_transaction_chip_text))
-                chipBackgroundColor = ContextCompat.getColorStateList(requireContext(), R.color.add_transaction_chip_bg)
-                chipStrokeColor = ContextCompat.getColorStateList(requireContext(), R.color.add_transaction_chip_stroke)
-                chipStrokeWidth = resources.getDimension(R.dimen.add_transaction_chip_stroke)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = interMedium
+                includeFontPadding = false
+                chipStartPadding = horizontalPadding
+                chipEndPadding = horizontalPadding
+                iconStartPadding = 0f
+                textStartPadding = iconPadding
+                textEndPadding = 0f
+                chipIconSize = iconSize
+                isChipIconVisible = true
                 checkedIcon = null
-                isChecked = selectedCategory == category
+                isCheckedIconVisible = false
+
+                if (isMoreAction) {
+                    chipIcon = ContextCompat.getDrawable(context, R.drawable.ic_cat_expand)
+                    chipIconTint = ContextCompat.getColorStateList(context, R.color.deep_teal)
+                    setTextColor(ContextCompat.getColor(context, R.color.deep_teal))
+                    chipBackgroundColor = ContextCompat.getColorStateList(context, R.color.broken_white)
+                    chipStrokeColor = ContextCompat.getColorStateList(context, R.color.divider_mist)
+                    chipStrokeWidth = resources.getDimension(R.dimen.add_transaction_chip_stroke)
+                } else {
+                    val iconRes = categoryIcons[category] ?: R.drawable.ic_cat_other
+                    chipIcon = ContextCompat.getDrawable(context, iconRes)
+                    chipIconTint = ContextCompat.getColorStateList(context, palette.iconRes)
+                    setTextColor(ContextCompat.getColorStateList(context, palette.textRes))
+                    chipBackgroundColor = ContextCompat.getColorStateList(context, palette.bgRes)
+                    chipStrokeColor = ContextCompat.getColorStateList(context, palette.strokeRes)
+                    isChecked = selectedCategory == category
+                    updateCategoryChipStroke(this, isChecked)
+                }
             }
             updateCategoryChipA11y(chip, category, chip.isChecked, isMoreAction)
             if (isMoreAction) {
-                chip.setOnClickListener {
+                chip.setOnHapticClickListener {
                     showMoreCategories()
                 }
                 chipGroupCategory.addView(chip)
                 return@forEach
             }
+            chip.setOnHapticClickListener { }
             chip.setOnCheckedChangeListener { currentChip, isChecked ->
+                val typedChip = currentChip as Chip
+                updateCategoryChipStroke(typedChip, isChecked)
                 if (isChecked) {
                     selectedCategory = category
-                    tvCategoryValue.text = category
-                    tvCategoryValue.setTextColor(ContextCompat.getColor(requireContext(), R.color.black))
+                    renderCategoryHeaderValue()
                     tvCategoryError.visibility = View.GONE
                     ViewCompat.setStateDescription(chipGroupCategory, null)
-                    playCategorySelectedDelight(currentChip as Chip)
-                    markDirty()
+                    playCategorySelectedDelight(typedChip)
+                    clearSaveError()
                 } else if (selectedCategory == category) {
                     selectedCategory = null
-                    tvCategoryValue.text = getString(R.string.add_transaction_category_placeholder)
-                    tvCategoryValue.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_muted_accessible))
-                    markDirty()
+                    renderCategoryHeaderValue()
+                    clearSaveError()
                 }
-                updateCategoryChipA11y(currentChip as Chip, category, isChecked, isMoreAction = false)
+                updateCategoryChipA11y(typedChip, category, isChecked, isMoreAction = false)
                 updateSaveState()
             }
             chipGroupCategory.addView(chip)
         }
     }
 
-    private fun updateTypeButtonColors() {
+    private fun updateTypeButtonAccessibility() {
         val expenseSelected = transactionType == TYPE_EXPENSE
         val incomeSelected = transactionType == TYPE_INCOME
-        styleTypeButton(
-            btnExpense,
-            expenseSelected,
-            R.color.add_transaction_type_expense_bg,
-            R.color.add_transaction_type_expense_stroke
-        )
-        styleTypeButton(
-            btnIncome,
-            incomeSelected,
-            R.color.add_transaction_type_income_bg,
-            R.color.add_transaction_type_income_stroke
-        )
         updateTypeButtonA11y(btnExpense, getString(R.string.home_expense_label), expenseSelected)
         updateTypeButtonA11y(btnIncome, getString(R.string.home_income_label), incomeSelected)
-    }
-
-    private fun styleTypeButton(
-        button: MaterialButton,
-        isSelected: Boolean,
-        backgroundSelectorRes: Int,
-        strokeSelectorRes: Int
-    ) {
-        val context = requireContext()
-        button.isSelected = isSelected
-        button.setTextColor(ContextCompat.getColorStateList(context, R.color.add_transaction_type_text))
-        button.backgroundTintList = ContextCompat.getColorStateList(context, backgroundSelectorRes)
-        button.strokeColor = ContextCompat.getColorStateList(context, strokeSelectorRes)
     }
 
     private fun updateTypeButtonA11y(button: MaterialButton, label: String, isSelected: Boolean) {
@@ -406,6 +623,7 @@ class TransactionFormFragment : Fragment() {
     }
 
     private fun showDatePicker() {
+        numericKeypad.hide(clearFocus = true, animate = false)
         DatePickerDialog(
             requireContext(),
             { _, year, month, dayOfMonth ->
@@ -413,7 +631,7 @@ class TransactionFormFragment : Fragment() {
                 etDate.setText(formatDateLabel())
                 updateDateA11yLabel()
                 tilDate.error = null
-                markDirty()
+                clearSaveError()
                 updateSaveState()
             },
             selectedDate.get(Calendar.YEAR),
@@ -483,51 +701,105 @@ class TransactionFormFragment : Fragment() {
     }
 
     private fun saveTransaction() {
+        if (isSaving || isLoading || loadFailed || isNavigating ||
+            viewModel.saveState.value is TransactionSaveState.Saved) return
         hasAttemptedSave = true
         val amount = parseAmount()
-        val title = etTitle.text.toString().trim()
         val category = selectedCategory
-        if (!validateFormForSave(amount, category)) return
-
-        btnSave.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-
-        if (isEditMode) {
-            val updated = Transaction(
-                id = editTransactionId,
-                title = title,
-                amount = amount!!.toInt(),
-                date = dateFormat.format(selectedDate.time),
-                type = transactionType,
-                category = category!!,
-                description = etDescription.text.toString().trim()
-            )
-            DataStore.updateTransaction(updated)
-            isDirty = false
-            parentFragmentManager.popBackStack()
-        } else {
-            val transaction = Transaction(
-                title = title,
-                amount = amount!!.toInt(),
-                date = dateFormat.format(selectedDate.time),
-                type = transactionType,
-                category = category!!,
-                description = etDescription.text.toString().trim()
-            )
-            val newId = DataStore.addTransaction(transaction).toInt()
-
-            isDirty = false
-            parentFragmentManager.beginTransaction()
-                .replace(R.id.fragmentContainer, TransactionSuccessFragment.newInstance(newId))
-                .commit()
+        if (!validateFormForSave(amount, category)) {
+            AppHaptics.perform(requireView(), HapticEvent.Error)
+            (activity as? MainActivity)?.showTransactionStatus(
+                StatusPillView.Status.Error, R.string.add_transaction_validation_error)
+            return
         }
+
+        AppHaptics.perform(requireView(), HapticEvent.PrimaryAction)
+        viewModel.saveTransaction(
+            Transaction(
+                id = if (isEditMode) editTransactionId else 0,
+                title = etTitle.text.toString().trim(),
+                amount = amount!!.toInt(),
+                date = dateFormat.format(selectedDate.time),
+                type = transactionType,
+                category = category!!,
+                description = etDescription.text.toString().trim()
+            ),
+            isEdit = isEditMode
+        )
     }
 
     private fun updateSaveState() {
-        val amountValid = validateAmount(showError = false)
-        val titleValid = validateTitle(showError = false)
-        val categoryValid = selectedCategory != null
-        updateRequiredTrail(amountValid, titleValid, categoryValid)
-        btnSave.isEnabled = true
+        val state = viewModel.saveState.value
+        val completed = state is TransactionSaveState.Saved
+        val enabled = !isLoading && !loadFailed && !isSaving && !completed && !isNavigating
+        if (etAmount.isEnabled != enabled) {
+            etAmount.isEnabled = enabled
+            etTitle.isEnabled = enabled
+            etDescription.isEnabled = enabled
+            etDate.isEnabled = enabled
+            dateRow.isEnabled = enabled
+            btnExpense.isEnabled = enabled
+            btnIncome.isEnabled = enabled
+            for (index in 0 until chipGroupCategory.childCount) {
+                chipGroupCategory.getChildAt(index).isEnabled = enabled
+            }
+        }
+        if (!enabled) {
+            numericKeypad.hide(clearFocus = false, animate = false)
+        }
+        updateRequiredTrail(
+            validateAmount(showError = false),
+            validateTitle(showError = false),
+            selectedCategory != null
+        )
+        btnSave.isEnabled = enabled
+        btnSave.setText(when {
+            isLoading -> R.string.add_transaction_loading
+            isSaving || completed -> R.string.add_transaction_saving
+            else -> R.string.add_transaction_save
+        })
+        tvSaveError.setText(if (loadFailed) R.string.add_transaction_load_error else R.string.add_transaction_save_error)
+        tvSaveError.visibility = if (loadFailed || state is TransactionSaveState.Failed) View.VISIBLE else View.GONE
+        if (state is TransactionSaveState.Failed) hideKeyboard()
+    }
+
+    private fun renderTransactionStatus() {
+        val host = activity as? MainActivity ?: return
+        when (viewModel.saveState.value) {
+            TransactionSaveState.Saving ->
+                host.showTransactionStatus(StatusPillView.Status.Loading, R.string.add_transaction_saving)
+            TransactionSaveState.Failed ->
+                host.showTransactionStatus(StatusPillView.Status.Error,
+                    R.string.transaction_status_save_failed, R.string.transaction_status_input_kept) {
+                    if (view != null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) saveTransaction()
+                }
+            else -> Unit
+        }
+    }
+
+    private fun completeSavedTransactionIfReady() {
+        if (viewModel.saveState.value !is TransactionSaveState.Saved) return
+        if (isNavigating || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            parentFragmentManager.isStateSaved) return
+        isNavigating = true
+        initialFormState = captureFormState()
+        hideKeyboard()
+        (activity as? MainActivity)?.showTransactionStatus(StatusPillView.Status.Success,
+            if (isEditMode) R.string.transaction_status_updated else R.string.transaction_status_saved)
+        if (parentFragmentManager.backStackEntryCount > 0) {
+            parentFragmentManager.popBackStack()
+        } else {
+            parentFragmentManager.beginTransaction()
+                .replace(R.id.fragmentContainer, HomeFragment())
+                .commit()
+        }
+        viewModel.consumeSaveResult()
+    }
+
+    private fun hideKeyboard() {
+        numericKeypad.hide(clearFocus = false, animate = false)
+        WindowInsetsControllerCompat(requireActivity().window, requireView())
+            .hide(WindowInsetsCompat.Type.ime())
     }
 
     private fun validateFormForSave(amount: Long?, category: String?): Boolean {
@@ -620,7 +892,8 @@ class TransactionFormFragment : Fragment() {
         if (showError) {
             val error = when {
                 isValid -> null
-                amount != null && amount > MAX_AMOUNT -> {
+                amount != null && amount > MAX_AMOUNT ||
+                    amount == null && etAmount.text.any { it.isDigit() } -> {
                     getString(R.string.add_transaction_amount_too_large_error)
                 }
                 else -> getString(R.string.add_transaction_amount_error)
@@ -657,10 +930,7 @@ class TransactionFormFragment : Fragment() {
         return isValid
     }
 
-    private fun parseAmount(): Long? {
-        val digits = etAmount.text.toString().filter { it.isDigit() }
-        return digits.toLongOrNull()
-    }
+    private fun parseAmount(): Long? = etAmount.readRupiahAmount()
 
     private val formWatcher = object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -670,58 +940,46 @@ class TransactionFormFragment : Fragment() {
                 tvTitleError.visibility = View.GONE
                 ViewCompat.setStateDescription(tilTitle, null)
             }
-            markDirty()
+            clearSaveError()
             updateSaveState()
         }
 
         override fun afterTextChanged(s: Editable?) = Unit
     }
 
-    private val amountWatcher = object : TextWatcher {
-        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-
-        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-
-        override fun afterTextChanged(s: Editable?) {
-            if (isFormattingAmount) return
-            if (etAmount.hasFocus()) {
-                tvAmountError.visibility = View.GONE
-                ViewCompat.setStateDescription(tilAmount, null)
-            }
-            val raw = s?.toString().orEmpty()
-            val digits = raw.filter { it.isDigit() }.trimStart('0')
-            val formatted = digits.toLongOrNull()?.let { amountFormat.format(it) }.orEmpty()
-            if (raw != formatted) {
-                val cursorDigitCount = raw.take(etAmount.selectionStart.coerceAtLeast(0)).count { it.isDigit() }
-                isFormattingAmount = true
-                etAmount.setText(formatted)
-                etAmount.setSelection(findCursorPosition(formatted, cursorDigitCount))
-                isFormattingAmount = false
-            }
-            markDirty()
-            updateSaveState()
+    private fun clearSaveError() {
+        if (!isRestoringDraft && viewModel.saveState.value is TransactionSaveState.Failed) {
+            viewModel.consumeSaveResult()
+            (activity as? MainActivity)?.dismissTransactionStatus()
         }
     }
 
-    private fun findCursorPosition(formatted: String, digitCountBeforeCursor: Int): Int {
-        if (digitCountBeforeCursor <= 0) return formatted.length
-        var digitsSeen = 0
-        formatted.forEachIndexed { index, char ->
-            if (char.isDigit()) digitsSeen++
-            if (digitsSeen >= digitCountBeforeCursor) return index + 1
-        }
-        return formatted.length
-    }
-
-    private fun markDirty() {
-        if (!isRestoringDraft) {
-            isDirty = true
-        }
-    }
+    private fun captureFormState() = FormState(
+        type = transactionType,
+        category = selectedCategory,
+        date = dateFormat.format(selectedDate.time),
+        amount = etAmount.text.toString().filter { it.isDigit() }.trimStart('0'),
+        title = etTitle.text.toString().trim(),
+        description = etDescription.text.toString().trim()
+    )
 
     private fun handleBack() {
-        if (!isDirty) {
-            parentFragmentManager.popBackStack()
+        if (numericKeypad.isOpen()) {
+            numericKeypad.hide(clearFocus = true, animate = true)
+            return
+        }
+        requestLeave { parentFragmentManager.popBackStack() }
+    }
+
+    fun requestLeave(onLeave: () -> Unit) {
+        if (parentFragmentManager.isStateSaved) return
+        if (isSaving) {
+            renderTransactionStatus()
+            return
+        }
+        if (initialFormState == null || captureFormState() == initialFormState ||
+            viewModel.saveState.value is TransactionSaveState.Saved) {
+            onLeave()
             return
         }
 
@@ -748,13 +1006,13 @@ class TransactionFormFragment : Fragment() {
         }
         discardDialog = dialog
 
-        sheetView.findViewById<MaterialButton>(R.id.btnDiscardKeepEditing).setOnClickListener {
+        sheetView.findViewById<MaterialButton>(R.id.btnDiscardKeepEditing).setOnHapticClickListener {
             dialog.dismiss()
         }
-        sheetView.findViewById<MaterialButton>(R.id.btnDiscardConfirm).setOnClickListener {
-            isDirty = false
+        sheetView.findViewById<MaterialButton>(R.id.btnDiscardConfirm).setOnHapticClickListener(HapticEvent.DestructiveAction) {
+            initialFormState = captureFormState()
             dialog.dismiss()
-            parentFragmentManager.popBackStack()
+            onLeave()
         }
 
         dialog.show()
@@ -771,6 +1029,20 @@ class TransactionFormFragment : Fragment() {
                 (parent as? View)?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
             }
         ViewCompat.requestApplyInsets(sheetContent)
+        dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let {
+            com.google.android.material.bottomsheet.BottomSheetBehavior.from(it).apply {
+                skipCollapsed = true
+                state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+            }
+        }
+    }
+
+    override fun onDestroyView() {
+        draftState = captureDraft()
+        discardDialog?.dismiss()
+        discardDialog = null
+        if (!isNavigating) (activity as? MainActivity)?.dismissTransactionStatus()
+        super.onDestroyView()
     }
 
     private fun restoreDraft(savedInstanceState: Bundle?) {
@@ -779,8 +1051,8 @@ class TransactionFormFragment : Fragment() {
         isRestoringDraft = true
         transactionType = savedInstanceState.getString(KEY_TYPE, TYPE_EXPENSE)
         selectedCategory = savedInstanceState.getString(KEY_CATEGORY)
-        isCategoryExpanded = savedInstanceState.getBoolean(KEY_CATEGORY_EXPANDED, false)
-        isDirty = savedInstanceState.getBoolean(KEY_DIRTY, false)
+        isCategoryExpanded = savedInstanceState.getBoolean(KEY_CATEGORY_EXPANDED, false) ||
+            (transactionType == TYPE_EXPENSE && selectedCategory in secondaryExpenseCategories)
         selectedDate.timeInMillis = savedInstanceState.getLong(KEY_DATE, selectedDate.timeInMillis)
 
         typeToggle.check(if (transactionType == TYPE_INCOME) R.id.btnTypeIncome else R.id.btnTypeExpense)
@@ -789,28 +1061,66 @@ class TransactionFormFragment : Fragment() {
         etDescription.setText(savedInstanceState.getString(KEY_DESCRIPTION).orEmpty())
         etDate.setText(formatDateLabel())
         updateDateA11yLabel()
-        selectedCategory?.let {
-            tvCategoryValue.text = it
-            tvCategoryValue.setTextColor(ContextCompat.getColor(requireContext(), R.color.black))
-        } ?: run {
-            tvCategoryValue.text = getString(R.string.add_transaction_category_placeholder)
-            tvCategoryValue.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_muted_accessible))
-        }
+        renderCategoryHeaderValue()
         renderCategoryChips()
-        updateTypeButtonColors()
+        updateTypeButtonAccessibility()
         isRestoringDraft = false
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putString(KEY_TYPE, transactionType)
-        outState.putString(KEY_CATEGORY, selectedCategory)
-        outState.putBoolean(KEY_CATEGORY_EXPANDED, isCategoryExpanded)
-        outState.putBoolean(KEY_DIRTY, isDirty)
-        outState.putLong(KEY_DATE, selectedDate.timeInMillis)
-        outState.putString(KEY_AMOUNT, etAmount.text.toString())
-        outState.putString(KEY_TITLE, etTitle.text.toString())
-        outState.putString(KEY_DESCRIPTION, etDescription.text.toString())
+        if (view != null) draftState = captureDraft()
+        outState.putBundle(KEY_DRAFT, draftState)
+    }
+
+    private fun captureDraft(): Bundle = Bundle().apply {
+        putString(KEY_TYPE, transactionType)
+        putString(KEY_CATEGORY, selectedCategory)
+        putBoolean(KEY_CATEGORY_EXPANDED, isCategoryExpanded)
+        putBundle(KEY_INITIAL_STATE, initialFormState?.toBundle())
+        putBoolean(KEY_LOADING, isLoading)
+        putLong(KEY_DATE, selectedDate.timeInMillis)
+        putString(KEY_AMOUNT, etAmount.text.toString())
+        putString(KEY_TITLE, etTitle.text.toString())
+        putString(KEY_DESCRIPTION, etDescription.text.toString())
+    }
+
+    private data class CategoryChipPalette(
+        val bgRes: Int,
+        val strokeRes: Int,
+        val textRes: Int,
+        val iconRes: Int,
+        val badgeBgRes: Int,
+        val badgeTextRes: Int
+    )
+
+    private data class FormState(
+        val type: String,
+        val category: String?,
+        val date: String,
+        val amount: String,
+        val title: String,
+        val description: String
+    ) {
+        fun toBundle() = Bundle().apply {
+            putString(KEY_TYPE, type)
+            putString(KEY_CATEGORY, category)
+            putString(KEY_DATE, date)
+            putString(KEY_AMOUNT, amount)
+            putString(KEY_TITLE, title)
+            putString(KEY_DESCRIPTION, description)
+        }
+
+        companion object {
+            fun fromBundle(bundle: Bundle) = FormState(
+                type = bundle.getString(KEY_TYPE, TYPE_EXPENSE),
+                category = bundle.getString(KEY_CATEGORY),
+                date = bundle.getString(KEY_DATE).orEmpty(),
+                amount = bundle.getString(KEY_AMOUNT).orEmpty(),
+                title = bundle.getString(KEY_TITLE).orEmpty(),
+                description = bundle.getString(KEY_DESCRIPTION).orEmpty()
+            )
+        }
     }
 
     companion object {
@@ -825,11 +1135,13 @@ class TransactionFormFragment : Fragment() {
         private const val KEY_TYPE = "add_transaction_type"
         private const val KEY_CATEGORY = "add_transaction_category"
         private const val KEY_CATEGORY_EXPANDED = "add_transaction_category_expanded"
-        private const val KEY_DIRTY = "add_transaction_dirty"
+        private const val KEY_INITIAL_STATE = "add_transaction_initial_state"
         private const val KEY_DATE = "add_transaction_date"
         private const val KEY_AMOUNT = "add_transaction_amount"
         private const val KEY_TITLE = "add_transaction_title"
         private const val KEY_DESCRIPTION = "add_transaction_description"
+        private const val KEY_LOADING = "add_transaction_loading"
+        private const val KEY_DRAFT = "transaction_draft"
         private const val ARG_TRANSACTION_ID = "transaction_id"
 
         fun newInstance(transactionId: Int = -1): TransactionFormFragment {
@@ -839,5 +1151,6 @@ class TransactionFormFragment : Fragment() {
             fragment.arguments = args
             return fragment
         }
+
     }
 }

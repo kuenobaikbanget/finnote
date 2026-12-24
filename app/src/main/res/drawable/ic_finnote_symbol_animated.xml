@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Basis animasi splash: semua elemen mulai tersembunyi, dianimasikan oleh avd_splash_logo.xml -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="80dp"
+    android:height="80dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+
+    <!-- Ledger spine: tumbuh dari bawah (pivot di dasar) -->
+    <group
+        android:name="stem"
+        android:pivotX="70"
+        android:pivotY="220"
+        android:scaleY="0">
+        <!-- Spine @color/black: gelap di terang, terang di gelap. -->
+        <path
+            android:name="stem_path"
+            android:fillAlpha="0"
+            android:fillColor="@color/black"
+            android:pathData="M70,36 A26,26 0 0 1 96,62 V194 A26,26 0 0 1 70,220 A26,26 0 0 1 44,194 V62 A26,26 0 0 1 70,36 Z" />
+    </group>
+
+    <!-- Top entry: meluncur dari kiri -->
+    <group
+        android:name="bar_top"
+        android:translateX="-48">
+        <path
+            android:name="bar_top_path"
+            android:fillAlpha="0"
+            android:fillColor="@color/action_green_accessible"
+            android:pathData="M136,36 H188 A24,24 0 0 1 212,60 A24,24 0 0 1 188,84 H136 A24,24 0 0 1 112,60 A24,24 0 0 1 136,36 Z" />
+    </group>
+
+    <!-- Middle entry: meluncur dari kiri, staggered -->
+    <group
+        android:name="bar_mid"
+        android:translateX="-48">
+        <path
+            android:name="bar_mid_path"
+            android:fillAlpha="0"
+            android:fillColor="@color/action_green_accessible"
+            android:pathData="M136,104 H164 A24,24 0 0 1 188,128 A24,24 0 0 1 164,152 H136 A24,24 0 0 1 112,128 A24,24 0 0 1 136,104 Z" />
+    </group>
+
+    <!-- Balance coin: pop dengan overshoot -->
+    <group
+        android:name="coin"
+        android:pivotX="136"
+        android:pivotY="196"
+        android:scaleX="0"
+        android:scaleY="0">
+        <path
+            android:name="coin_path"
+            android:fillAlpha="0"
+            android:fillColor="@color/green"
+            android:pathData="M112,196 A24,24 0 1 1 160,196 A24,24 0 1 1 112,196 Z" />
+    </group>
+</vector>

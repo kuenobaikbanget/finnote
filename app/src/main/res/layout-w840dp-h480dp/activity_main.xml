@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/navigation_surface"
+    android:orientation="horizontal">
+
+    <com.google.android.material.navigationrail.NavigationRailView
+        android:id="@+id/navigationRail"
+        android:layout_width="160dp"
+        android:layout_height="match_parent"
+        android:background="@color/navigation_surface"
+        android:paddingTop="16dp"
+        android:paddingBottom="16dp"
+        app:headerLayout="@layout/rail_add_header"
+        app:itemIconTint="@color/nav_item_selector"
+        app:itemMinHeight="88dp"
+        app:itemTextAppearanceActive="@style/TextAppearance.FinNote.Navigation"
+        app:itemTextAppearanceInactive="@style/TextAppearance.FinNote.Navigation"
+        app:itemTextColor="@color/nav_item_selector"
+        app:labelVisibilityMode="labeled"
+        app:menu="@menu/menu_main_navigation"
+        app:menuGravity="center" />
+
+    <FrameLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:clipChildren="false">
+
+        <androidx.fragment.app.FragmentContainerView
+            android:id="@+id/fragmentContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <com.app.finnote.ui.component.StatusPillView
+            android:id="@+id/transactionStatusPill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginTop="88dp" />
+    </FrameLayout>
+</LinearLayout>

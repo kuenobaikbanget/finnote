@@ -8,29 +8,17 @@
     <string name="nav_transaction">Transaksi</string>
 
     <!-- User &amp; Welcome Strings -->
-    <string name="welcome_user">Selamat datang, %1$s!</string>
-    <string name="welcome_guest">Selamat datang!</string>
+    <string name="welcome_user">Selamat datang, %1$s</string>
+    <string name="welcome_guest">Selamat datang</string>
     <string name="monthly_expense_title">%1$s</string>
-    <string name="monthly_limit_title">Batas Pengeluaran Bulan Ini</string>
 
     <!-- Summary / Dashboard Strings -->
-    <string name="summary_income">%1$s</string>
-    <string name="summary_expense">%1$s</string>
     <string name="summary_balance">Saldo: %1$s</string>
-    <string name="summary_income_placeholder">Rp0</string>
-    <string name="summary_expense_placeholder">Rp0</string>
     <string name="summary_balance_placeholder">Saldo: Rp0</string>
     <string name="home_income_label">Pemasukan</string>
     <string name="home_expense_label">Pengeluaran</string>
-    <string name="budget_usage_format">%1$s / %2$s</string>
     <string name="budget_remaining_format">Tersisa %1$s untuk bulan ini</string>
-    <string name="budget_remaining_amount_format">Tersisa %1$s</string>
-    <string name="budget_over_limit_amount_format">Lewat %1$s</string>
-    <string name="budget_remaining_caption">untuk bulan ini</string>
     <string name="budget_limit_caption">limit bulan ini</string>
-    <string name="budget_used_label">Terpakai %1$s</string>
-    <string name="budget_limit_label">Limit %1$s</string>
-    <string name="budget_edit_action">Edit</string>
     <string name="action_edit">Edit</string>
     <string name="icon_more_desc">Opsi lainnya</string>
     <string name="action_delete">Hapus</string>
@@ -38,23 +26,15 @@
     <string name="dialog_delete_message">Data yang dihapus tidak bisa dikembalikan.</string>
     <string name="dialog_delete_confirm">Hapus</string>
     <string name="dialog_delete_cancel">Batal</string>
-    <string name="budget_edit_title">Ubah Batas Bulanan</string>
-    <string name="budget_edit_hint">Batas pengeluaran</string>
-    <string name="budget_edit_zero_hint">0</string>
-    <string name="budget_edit_message">Pakai angka yang terasa aman untuk pengeluaran bulan ini.</string>
-    <string name="budget_edit_helper">Batas ini hanya untuk bulan berjalan dan bisa diubah kapan saja.</string>
-    <string name="budget_edit_save">Simpan</string>
-    <string name="budget_edit_cancel">Batal</string>
-    <string name="budget_edit_empty_error">Masukkan batas bulanan dulu.</string>
-    <string name="budget_edit_too_large_error">Nominal terlalu besar. Periksa lagi angkanya.</string>
-    <string name="budget_edit_success">Batas bulan ini diperbarui.</string>
+    <string name="dialog_delete_pending">Menghapus…</string>
+    <string name="transaction_delete_success">Transaksi berhasil dihapus</string>
+    <string name="transaction_delete_error">Transaksi belum dihapus. Coba hapus lagi.</string>
     <string name="budget_status_safe">Aman</string>
     <string name="budget_status_caution">Mulai hemat</string>
     <string name="budget_status_exceeded">Lewat batas</string>
     <string name="cashflow_insight_positive">Pengeluaran masih di bawah pemasukan</string>
     <string name="cashflow_insight_warning">Pengeluaran melewati pemasukan</string>
     <string name="cashflow_insight_empty">Belum ada aktivitas bulan ini</string>
-    <string name="cashflow_bar_desc">%1$s %2$s, sekitar %3$d%% dari nilai terbesar bulan ini</string>
     <string name="home_notification_empty">Belum ada notifikasi.</string>
     <string name="home_notification_count">%1$d notifikasi tersedia.</string>
     <string name="add_transaction_unavailable">Fitur tambah transaksi belum tersedia.</string>
@@ -67,15 +47,36 @@
     <string name="home_expense_icon_desc">Ikon pengeluaran</string>
     <string name="home_notification_desc">Notifikasi</string>
     <string name="home_profile_desc">Foto profil</string>
+    <string name="home_all_transactions_desc">Lihat semua transaksi</string>
+    <string name="home_pocket_mini_scroll_top">Kembali ke atas</string>
+    <string name="profile_edit_action">Edit</string>
+    <string name="profile_edit_desc">Edit profil</string>
     <string name="icon_back_desc">Ikon kembali</string>
-    <string name="all_transaction_back_desc">Kembali ke Home</string>
+    <string name="all_transaction_back_desc">Kembali</string>
+    <string name="all_transactions_search_desc">Cari transaksi</string>
+    <string name="all_transactions_close_search_desc">Tutup pencarian</string>
+    <string name="all_transactions_clear_search_desc">Hapus kata kunci</string>
+    <string name="all_transactions_search_hint">Cari judul, kategori, atau catatan</string>
     <string name="detail_transaction_type_desc">Ikon Tipe Transaction</string>
 
     <!-- Transaction Strings -->
     <string name="recent_transactions_title">Transaksi Terakhir</string>
     <string name="recent_transactions_see_all">Lihat Semua</string>
     <string name="recent_transactions_empty">Belum ada transaksi.</string>
-    <string name="all_transactions_empty_hint">Belum ada transaksi. Ketuk tombol tambah untuk mencatat pemasukan atau pengeluaran pertama.</string>
+    <string name="all_transactions_empty_hint">Belum ada transaksi. Catat pemasukan atau pengeluaran pertamamu.</string>
+    <string name="all_transactions_empty_cta">Catat Transaksi</string>
+    <string name="all_transactions_filter_empty_title">Tidak ada transaksi yang cocok</string>
+    <string name="all_transactions_filter_empty_hint">Coba kata kunci lain atau ubah filter.</string>
+    <string name="all_transactions_reset_filters">Reset filter</string>
+    <string name="all_transactions_filter_all">Semua</string>
+    <string name="all_transactions_filter_expense">Pengeluaran</string>
+    <string name="all_transactions_filter_income">Pemasukan</string>
+    <string name="all_transactions_filter_category_all">Kategori</string>
+    <string name="all_transactions_filter_category_all_desc">Semua kategori</string>
+    <string name="all_transactions_filter_category_desc">Filter kategori: %1$s</string>
+    <string name="all_transactions_day_today">Hari ini, %1$s</string>
+    <string name="all_transactions_day_yesterday">Kemarin, %1$s</string>
+    <string name="all_transactions_month_count">%1$d transaksi</string>
     <string name="transaction_item_desc">%1$s, %2$s, %3$s, %4$s. Ketuk untuk melihat detail.</string>
     <string name="add_transaction">Tambah Transaksi</string>
     <string name="add_transaction_title">Tambah Transaksi</string>
@@ -92,12 +93,18 @@
     <string name="add_transaction_date_row_desc">%1$s. Ketuk untuk pilih tanggal.</string>
     <string name="add_transaction_description_hint">Beli nasi padang</string>
     <string name="add_transaction_save">Simpan</string>
+    <string name="add_transaction_saving">Menyimpan…</string>
+    <string name="add_transaction_save_error">Transaksi belum tersimpan. Coba simpan lagi.</string>
+    <string name="add_transaction_loading">Memuat transaksi…</string>
+    <string name="add_transaction_load_error">Transaksi tidak dapat dimuat. Kembali lalu coba lagi.</string>
+    <string name="add_transaction_validation_error">Mohon lengkapi formulir dengan benar.</string>
     <string name="add_transaction_amount_error">Nominal wajib diisi.</string>
     <string name="add_transaction_amount_too_large_error">Nominal terlalu besar. Periksa lagi angkanya.</string>
     <string name="add_transaction_title_error">Nama transaksi wajib diisi.</string>
     <string name="add_transaction_category_error">Pilih satu kategori.</string>
     <string name="add_transaction_required_indicator">*</string>
     <string name="add_transaction_category_group_desc">Pilihan kategori transaksi</string>
+    <string name="add_transaction_category_more_label">Kategori lain</string>
     <string name="add_transaction_category_more_desc">Lainnya, tampilkan kategori lain</string>
     <string name="add_transaction_state_selected">Dipilih</string>
     <string name="add_transaction_state_unselected">Belum dipilih</string>
@@ -109,15 +116,12 @@
     <string name="transaction_amount_format">%1$s %2$s</string>
     <string name="currency_rp_format">Rp %1$s</string>
     <string name="month_year_format">%1$s %2$s</string>
-    <string name="transaction_success_title">Transaksi tersimpan</string>
-    <string name="transaction_success_message">Catatanmu sudah masuk ke FinNote.</string>
-    <string name="transaction_success_fallback_message">Catatan transaksi sudah tersimpan.</string>
-    <string name="transaction_success_view_detail">Lihat Detail Transaksi</string>
-    <string name="transaction_success_add_another">Tambah Transaksi Lagi</string>
-    <string name="transaction_success_view_transactions">Lihat Transaksi</string>
-    <string name="transaction_success_empty_value">-</string>
-    <string name="transaction_success_icon_desc">Transaksi berhasil disimpan</string>
-    <string name="transaction_success_summary_desc">%1$s %2$s. %3$s, kategori %4$s, tanggal %5$s.</string>
+    <string name="transaction_status_saved">Transaksi tersimpan</string>
+    <string name="transaction_status_updated">Transaksi diperbarui</string>
+    <string name="transaction_status_save_failed">Belum tersimpan</string>
+    <string name="transaction_status_input_kept">Input tetap ada.</string>
+    <string name="transaction_status_delete_failed">Belum dihapus</string>
+    <string name="transaction_status_retry">Coba lagi</string>
 
     <!-- Profile Strings -->
     <string name="profil">Profil</string>
@@ -141,6 +145,9 @@
     <string name="edit_profile_change_photo">Ganti foto</string>
     <string name="edit_profile_save">Simpan</string>
     <string name="edit_profile_cancel">Batal</string>
+    <string name="profile_appearance_title">Tampilan</string>
+    <string name="profile_dark_mode_title">Mode gelap</string>
+    <string name="profile_dark_mode_subtitle">Aktif untuk tampilan malam, mati untuk tampilan terang</string>
 
     <!-- Transaction Details Strings -->
     <string name="transaction_detail_title">Detail Transaksi</string>
@@ -155,4 +162,67 @@
     <!-- Statistic Strings -->
     <string name="statistic_title">Statistik Transaksi</string>
     <string name="transaction_chart_desc">Grafik 5 bulan terakhir. Bulan dipilih: %1$s. Pemasukan %2$s, pengeluaran %3$s.</string>
+    <string name="export_csv">Ekspor CSV</string>
+    <string name="export_csv_desc">Ekspor transaksi bulan yang dipilih ke file CSV</string>
+    <string name="export_csv_filename">finnote-%1$s.csv</string>
+    <string name="export_csv_income_table">PEMASUKAN</string>
+    <string name="export_csv_expense_table">PENGELUARAN</string>
+    <string name="export_csv_date">Tanggal</string>
+    <string name="export_csv_title">Judul</string>
+    <string name="export_csv_category">Kategori</string>
+    <string name="export_csv_description">Catatan</string>
+    <string name="export_csv_amount">Jumlah</string>
+    <string name="export_csv_empty">Tidak ada transaksi pada bulan yang dipilih.</string>
+    <string name="export_csv_success">CSV tersimpan. Catatan bulan ini siap dibuka di spreadsheet.</string>
+    <string name="export_csv_saved_button">CSV tersimpan</string>
+    <string name="export_csv_error">CSV tidak dapat disimpan.</string>
+
+    <!-- Pocket Gauge (Home) -->
+    <string name="pocket_label_remaining">Sisa budget</string>
+    <string name="pocket_label_over">Melewati batas</string>
+    <string name="pocket_of_limit">dari %1$s</string>
+    <string name="pocket_unset_title">Belum ada batas</string>
+    <string name="pocket_unset_hint">Atur batas bulanan di bawah</string>
+    <string name="pocket_state_roomy">Masih lega</string>
+    <string name="pocket_state_thin">Mulai menipis</string>
+    <string name="pocket_state_low">Tinggal sedikit</string>
+    <string name="pocket_state_limit">Sudah di batas</string>
+    <string name="pocket_state_over">Lewat batas</string>
+    <string name="pocket_state_unset">Belum ada batas</string>
+    <string name="pocket_allowance_format">± %1$s / hari</string>
+    <string name="pocket_allowance_none">Budget bulan ini habis</string>
+    <string name="pocket_allowance_over">Lewat batas %1$s</string>
+    <string name="pocket_allowance_unset">Atur batas bulanan</string>
+    <string name="pocket_edit_limit">Atur batas</string>
+    <string name="pocket_desc">Sisa budget %1$s dari %2$s, sekitar %3$d persen</string>
+    <string name="pocket_desc_over">Pengeluaran melewati batas %1$s sebesar %2$s</string>
+    <string name="pocket_desc_unset">Batas bulanan belum diatur</string>
+    <string name="pocket_mini_over">Lewat %1$s</string>
+    <string name="home_flow_desc">Arus kas: Pemasukan %1$s, Pengeluaran %2$s. Ketuk untuk melihat semua transaksi</string>
+
+    <!-- Jejak Jajan Strings -->
+    <string name="jejak_jajan_title">Pengeluaran 7 Hari</string>
+    <string name="jejak_jajan_prev_week">Minggu sebelumnya</string>
+    <string name="jejak_jajan_next_week">Minggu berikutnya</string>
+    <string name="jejak_jajan_today_prefix">Hari ini, %1$s</string>
+    <string name="jejak_jajan_expense_count">%1$d pengeluaran</string>
+    <string name="jejak_jajan_no_expense_count">0 pengeluaran</string>
+    <string name="jejak_jajan_empty_today">Belum ada pengeluaran hari ini</string>
+    <string name="jejak_jajan_empty_other_day">Belum ada pengeluaran pada tanggal ini</string>
+    <string name="jejak_jajan_see_all_today">Lihat semua transaksi hari ini</string>
+    <string name="jejak_jajan_see_all_other_day">Lihat semua transaksi tanggal ini</string>
+    <string name="jejak_jajan_show_less">Tampilkan lebih sedikit</string>
+    <string name="jejak_jajan_day_desc">%1$s, %2$s</string>
+    <string name="jejak_jajan_day_desc_selected">%1$s, %2$s, Terpilih</string>
+    <string name="jejak_jajan_day_desc_expense">Pengeluaran %1$s</string>
+    <string name="jejak_jajan_day_desc_no_expense">Belum ada pengeluaran</string>
+    <string name="see_all_transactions">Lihat Semua Transaksi</string>
+
+    <!-- Numeric Keypad Strings -->
+    <string name="keypad_next">Lanjut</string>
+    <string name="keypad_done">Selesai</string>
+    <string name="keypad_triple_zero">000</string>
+    <string name="keypad_triple_zero_desc">Tambah tiga nol</string>
+    <string name="keypad_backspace_desc">Hapus satu angka</string>
+    <string name="keypad_close_desc">Tutup papan angka</string>
 </resources>

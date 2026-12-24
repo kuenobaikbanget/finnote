@@ -3,13 +3,21 @@ package com.app.finnote.data
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import com.app.finnote.model.BudgetEdit
+import com.app.finnote.model.BudgetPeriod
+import com.app.finnote.model.BudgetSave
+import com.app.finnote.model.BudgetSnapshot
+import com.app.finnote.model.RecurringExpense
 import com.app.finnote.model.Transaction
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
 object DataStore {
-    private const val DEFAULT_MONTHLY_LIMIT = 5_000_000
+    private const val DEFAULT_MONTHLY_LIMIT = 0
+    const val THEME_SYSTEM = "system"
+    const val THEME_LIGHT = "light"
+    const val THEME_DARK = "dark"
 
     private lateinit var dbHelper: FinNoteDatabaseHelper
 
@@ -48,10 +56,10 @@ object DataStore {
 
     fun getJoinedDate(): String = getPref("joined_date")
 
-    // ── Notification ──────────────────────────────────────
-
-    fun getNotificationCount(): Int = getPref("notification_count", "0").toIntOrNull() ?: 0
-    fun setNotificationCount(count: Int) = setPref("notification_count", count.toString())
+    // ── Theme ───────────────────────────────────────────
+    // "system" (default, ikuti sistem) | "light" | "dark". Disimpan di tabel preferences yang sama.
+    fun getThemeMode(): String = getPref("theme_mode", THEME_SYSTEM)
+    fun setThemeMode(mode: String) = setPref("theme_mode", mode)
 
     // ── Transactions ──────────────────────────────────────
 
@@ -68,16 +76,22 @@ object DataStore {
         } catch (_: Exception) { emptyList() }
     }
 
-    fun addTransaction(transaction: Transaction): Long {
-        val values = ContentValues().apply {
-            put("title", transaction.title)
-            put("amount", transaction.amount)
-            put("date", transaction.date)
-            put("type", transaction.type)
-            put("category", transaction.category)
-            put("description", transaction.description)
-        }
-        return dbHelper.writableDatabase.insert("transactions", null, values)
+    fun addTransaction(transaction: Transaction): Long =
+        insertTransaction(dbHelper.writableDatabase, transaction)
+
+    private fun insertTransaction(db: SQLiteDatabase, transaction: Transaction): Long {
+        val localId = db.insertOrThrow("transactions", null, transactionValues(transaction))
+        check(localId in 1..Int.MAX_VALUE.toLong()) { "Invalid transaction ID: $localId" }
+        return localId
+    }
+
+    private fun transactionValues(transaction: Transaction) = ContentValues().apply {
+        put("title", transaction.title)
+        put("amount", transaction.amount)
+        put("date", transaction.date)
+        put("type", transaction.type)
+        put("category", transaction.category)
+        put("description", transaction.description)
     }
 
     fun getTransactionById(id: Int): Transaction? {
@@ -90,19 +104,11 @@ object DataStore {
     }
 
     fun updateTransaction(transaction: Transaction): Boolean {
-        return try {
-            val values = ContentValues().apply {
-                put("title", transaction.title)
-                put("amount", transaction.amount)
-                put("date", transaction.date)
-                put("type", transaction.type)
-                put("category", transaction.category)
-                put("description", transaction.description)
-            }
-            dbHelper.writableDatabase.update(
-                "transactions", values, "id = ?", arrayOf(transaction.id.toString())
-            ) > 0
-        } catch (_: Exception) { false }
+        val values = transactionValues(transaction)
+        return dbHelper.writableDatabase.update(
+            "transactions", values, "id = ?",
+            arrayOf(transaction.id.toString())
+        ) == 1
     }
 
     fun deleteTransaction(id: Int): Boolean {
@@ -111,6 +117,21 @@ object DataStore {
                 "transactions", "id = ?", arrayOf(id.toString())
             ) > 0
         } catch (_: Exception) { false }
+    }
+
+    // ── Recurring monthly expenses ────────────────────────
+
+    internal fun recurringItems(month: String) =
+        RecurringStorage.items(dbHelper.readableDatabase, month)
+
+    internal fun saveRecurring(month: String, id: Long?, expense: RecurringExpense, onlyThisMonth: Boolean) =
+        writeTransaction { db -> RecurringStorage.save(db, month, id, expense, onlyThisMonth) }
+
+    internal fun stopRecurring(month: String, id: Long) =
+        RecurringStorage.stop(dbHelper.writableDatabase, month, id)
+
+    internal fun recordRecurring(month: String, ids: Set<Long>): List<Int> = writeTransaction { db ->
+        RecurringStorage.record(db, month, ids) { insertTransaction(db, it) }
     }
 
     // ── Monthly Budgets ───────────────────────────────────
@@ -127,27 +148,86 @@ object DataStore {
         } catch (_: Exception) { DEFAULT_MONTHLY_LIMIT }
     }
 
-    fun setMonthlyLimit(monthKey: String, limit: Int) {
-        val values = ContentValues().apply {
-            put("month_key", monthKey)
-            put("limit_amount", limit)
+    internal fun readBudgetSnapshot(): BudgetSnapshot = writeTransaction { db ->
+        db.readBudget(BudgetPeriod.current())
+    }
+
+    internal fun applyBudgetEdit(edit: BudgetEdit): BudgetSave = writeTransaction { db ->
+        val period = BudgetPeriod.current()
+        val current = db.readBudget(period)
+        when {
+            period.key == edit.base.period.key && current.version == edit.operationId ->
+                BudgetSave.Saved(current, changed = false)
+            !current.hasSameBasisAs(edit.base) ->
+                BudgetSave.Changed(current)
+            else -> {
+                val values = ContentValues().apply {
+                    put("month_key", period.key)
+                    put("limit_amount", edit.amount)
+                    put("last_operation", edit.operationId)
+                }
+                if (db.update("monthly_budgets", values, "month_key = ?", arrayOf(period.key)) == 0) {
+                    db.insertOrThrow("monthly_budgets", null, values)
+                }
+                BudgetSave.Saved(current.copy(limit = edit.amount, version = edit.operationId), changed = true)
+            }
         }
-        dbHelper.writableDatabase.insertWithOnConflict(
-            "monthly_budgets", null, values, SQLiteDatabase.CONFLICT_REPLACE
-        )
+    }
+
+    private inline fun <T> writeTransaction(block: (SQLiteDatabase) -> T): T {
+        val db = dbHelper.writableDatabase
+        db.beginTransactionNonExclusive()
+        try {
+            val result = block(db)
+            db.setTransactionSuccessful()
+            return result
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun SQLiteDatabase.readBudget(period: BudgetPeriod): BudgetSnapshot {
+        val expense = sumExpense(period.key)
+        return rawQuery(
+            "SELECT limit_amount, last_operation FROM monthly_budgets WHERE month_key = ?",
+            arrayOf(period.key)
+        ).use {
+            if (it.moveToFirst()) BudgetSnapshot(period, it.getInt(0), expense, it.getString(1))
+            else BudgetSnapshot(period, DEFAULT_MONTHLY_LIMIT, expense, "")
+        }
+    }
+
+    /** Atomically set an unset month; a positive existing limit is never replaced. */
+    fun setMonthlyLimitIfUnset(monthKey: String, limit: Int): Boolean {
+        require(limit > 0)
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            val values = ContentValues().apply {
+                put("month_key", monthKey)
+                put("limit_amount", limit)
+            }
+            val inserted = db.insertWithOnConflict("monthly_budgets", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+            val updated = if (!inserted) db.update("monthly_budgets", values, "month_key = ? AND limit_amount <= 0", arrayOf(monthKey)) > 0 else false
+            db.setTransactionSuccessful()
+            return inserted || updated
+        } finally {
+            db.endTransaction()
+        }
     }
 
     // ── Monthly Summaries ─────────────────────────────────
 
-    fun getExpenseByMonth(monthKey: String): Int {
-        return try {
-            val cursor = dbHelper.readableDatabase.rawQuery(
-                "SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE type = 'expense' AND date LIKE ?",
-                arrayOf("$monthKey%")
-            )
-            cursor.use { it.moveToFirst(); it.getInt(0) }
-        } catch (_: Exception) { 0 }
+    internal fun getExpenseByMonth(monthKey: String): Long = try {
+        dbHelper.readableDatabase.sumExpense(monthKey)
+    } catch (_: android.database.SQLException) {
+        0L
     }
+
+    private fun SQLiteDatabase.sumExpense(monthKey: String): Long = rawQuery(
+        "SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE type = 'expense' AND date LIKE ?",
+        arrayOf("$monthKey%")
+    ).use { it.moveToFirst(); it.getLong(0) }
 
     fun getIncomeByMonth(monthKey: String): Int {
         return try {

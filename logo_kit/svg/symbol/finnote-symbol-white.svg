@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title-sym-white">
+  <title id="title-sym-white">FinNote Symbol (White Reversed)</title>
+  <g fill="#ffffff">
+    <rect x="45" y="37" width="50" height="182" rx="25"/>
+    <rect x="114" y="37" width="98" height="46" rx="23"/>
+    <rect x="114" y="105" width="74" height="46" rx="23"/>
+    <circle cx="137" cy="196" r="23"/>
+  </g>
+</svg>

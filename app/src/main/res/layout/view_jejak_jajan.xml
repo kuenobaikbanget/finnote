@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:orientation="vertical">
+
+    <!-- Section Header (Title, Period range, Week navigation) -->
+    <LinearLayout
+        android:id="@+id/layoutJejakHeader"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvJejakTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/inter_bold"
+                android:letterSpacing="-0.02"
+                android:text="@string/jejak_jajan_title"
+                android:textColor="@color/black"
+                android:textSize="18sp" />
+
+            <TextView
+                android:id="@+id/tvJejakRange"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:fontFamily="@font/inter_medium"
+                android:letterSpacing="-0.01"
+                android:textColor="@color/text_muted_accessible"
+                android:textSize="13sp"
+                tools:text="8 Mei – 14 Mei 2024" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/btnPrevWeek"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="@string/jejak_jajan_prev_week"
+                android:focusable="true"
+                android:padding="12dp"
+                android:src="@drawable/ic_chevron_left"
+                app:tint="@color/black" />
+
+            <ImageView
+                android:id="@+id/btnNextWeek"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="@string/jejak_jajan_next_week"
+                android:focusable="true"
+                android:padding="12dp"
+                android:src="@drawable/ic_chevron_right"
+                app:tint="@color/black" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Horizontal Scrollable Chart -->
+    <HorizontalScrollView
+        android:id="@+id/scrollChart"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:overScrollMode="never"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/layoutDaysContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="bottom"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <!-- Divider below chart -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="8dp"
+        android:background="@color/divider_mist" />
+
+    <!-- Selected Day Content (Summary + Expenses / Empty) -->
+    <LinearLayout
+        android:id="@+id/layoutSelectedDayContent"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="vertical">
+
+        <!-- Selected Day Summary -->
+        <LinearLayout
+            android:id="@+id/layoutSelectedSummary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvSelectedDate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/inter_medium"
+                android:letterSpacing="0.01"
+                android:textColor="@color/text_muted_accessible"
+                android:textSize="13sp"
+                tools:text="Hari ini, 14 Mei 2024" />
+
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp">
+
+                <TextView
+                    android:id="@+id/tvSelectedTotal"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:fontFamily="@font/inter_bold"
+                    android:letterSpacing="-0.03"
+                    android:textColor="@color/black"
+                    android:textSize="24sp"
+                    app:layout_constrainedWidth="true"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@+id/tvSelectedCount"
+                    app:layout_constraintHorizontal_bias="0"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent"
+                    tools:text="Rp75.000" />
+
+                <TextView
+                    android:id="@+id/tvSelectedCount"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/inter_medium"
+                    android:letterSpacing="0.01"
+                    android:textColor="@color/text_muted_accessible"
+                    android:textSize="13sp"
+                    app:layout_constraintBaseline_toBaselineOf="@+id/tvSelectedTotal"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    tools:text="2 pengeluaran" />
+            </androidx.constraintlayout.widget.ConstraintLayout>
+        </LinearLayout>
+
+        <!-- Matching Expense Rows Container -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/layoutDayExpenseList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:nestedScrollingEnabled="false" />
+
+        <!-- Empty State -->
+        <TextView
+            android:id="@+id/tvEmptyDayExpense"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:layout_marginBottom="8dp"
+            android:fontFamily="@font/inter_medium"
+            android:gravity="center_vertical"
+            android:letterSpacing="-0.01"
+            android:textColor="@color/text_muted_accessible"
+            android:textSize="14sp"
+            android:visibility="gone"
+            tools:text="Belum ada pengeluaran hari ini" />
+    </LinearLayout>
+    <!-- Button to Redirect to All Transactions -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnAllTransactions"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginBottom="8dp"
+        android:text="@string/see_all_transactions"
+        android:textColor="@color/black"
+        android:textSize="14sp"
+        android:fontFamily="@font/inter_medium"
+        android:letterSpacing="-0.01"
+        android:textAllCaps="false"
+        app:cornerRadius="12dp"
+        app:strokeColor="@color/divider_mist"
+        app:strokeWidth="1dp"
+        app:icon="@drawable/ic_chevron_right"
+        app:iconGravity="textEnd"
+        app:iconTint="@color/black" />
+</LinearLayout>

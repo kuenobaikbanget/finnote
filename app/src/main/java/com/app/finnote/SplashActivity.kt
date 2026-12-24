@@ -1,13 +1,14 @@
 package com.app.finnote
 
 import android.content.Intent
+import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Build
 import android.provider.Settings
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
-import android.view.animation.OvershootInterpolator
+import android.widget.ImageView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -15,11 +16,9 @@ import androidx.lifecycle.lifecycleScope
 import com.app.finnote.data.DataStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
 class SplashActivity : AppCompatActivity() {
 
     private companion object {
-        const val ANIM_LOGO_DURATION = 500L
         const val ANIM_NAME_DELAY = 250L
         const val ANIM_NAME_DURATION = 400L
         const val ANIM_TAGLINE_DELAY = 700L
@@ -45,7 +44,7 @@ class SplashActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = true
         }
 
-        DataStore.init(this)
+        DataStore.init(this)  // dipindah ke FinNoteApp, ini safeguard jika dipanggil sebelum Application init
 
         setContentView(R.layout.activity_splash)
 
@@ -70,13 +69,13 @@ class SplashActivity : AppCompatActivity() {
     }
 
     private fun animateLogo(view: View) {
-        view.animate()
-            .alpha(1f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(ANIM_LOGO_DURATION)
-            .setInterpolator(OvershootInterpolator(0.4f))
-            .start()
+        val imageView = view as? ImageView ?: return
+        if (shouldReduceMotion()) {
+            // Reduce motion: tampilkan logo final statis tanpa koreografi.
+            imageView.setImageResource(R.drawable.ic_finnote_symbol)
+            return
+        }
+        (imageView.drawable as? AnimatedVectorDrawable)?.start()
     }
 
     private fun animateName(view: View) {

@@ -25,4 +25,26 @@
     <color name="status_exceeded_tint">#ffe5e5</color>
     <color name="home_gradient_start">#DDF3E2</color>
     <color name="home_gradient_center">#F0FAF3</color>
+    <color name="on_action">#f6fcf9</color>
+    <color name="selected_action">#3f6f53</color>
+    <color name="selected_expense">#a83f46</color>
+    <color name="selected_income">#2f6f44</color>
+    <color name="surface_glow">#26c4f7c3</color>
+    <color name="on_primary">#f6fcf9</color>
+    <color name="navigation_surface">@color/white</color>
+    <!-- Floating Bottom Nav (Apple Music style adapted for FinNote) -->
+    <color name="nav_pill_background">#FAFDFB</color>
+    <color name="nav_pill_border">#1A517664</color>
+    <color name="nav_tab_active_bg">#DDF4E6</color>
+    <color name="nav_add_border">#20000000</color>
+
+    <!-- Pocket Gauge: cairan bergeser dari aprikot (hampir habis) ke mint (lega). -->
+    <color name="pocket_liquid_empty">#f2b79b</color>
+    <color name="pocket_liquid_low">#f0c8a0</color>
+    <color name="pocket_liquid_thin">#e8dba2</color>
+    <color name="pocket_liquid_fair">#cfe9a9</color>
+    <color name="pocket_liquid_roomy">#b6ebbf</color>
+    <color name="pocket_liquid_full">#a6e4b8</color>
+    <color name="pocket_liquid_depth">#5f9f78</color>
+    <color name="pocket_liquid_ink">#0d1f2d</color>
 </resources>
