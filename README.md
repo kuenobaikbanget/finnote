@@ -225,4 +225,4 @@ motor getar dan konfigurasi vendor dapat menghasilkan sensasi yang berbeda.
 ## Unduh APK
 
 File APK FinNote dapat diunduh melalui halaman berikut: 
-[FinNote](https://github.com/kuenobaikbanget/finnote/releases/tag/1.0.3).
+[FinNote](https://github.com/kuenobaikbanget/finnote/releases/tag/1.1.0).
