@@ -1,6 +1,10 @@
-<h1 align="center">
-  <img src="logo_kit/png/128/finnote-symbol-brand-color-128.png" alt="FinNote" width="64" valign="middle" /> FinNote
-</h1>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logo_kit/png/1024/finnote-lockup-horizontal-white-1024.png" />
+    <source media="(prefers-color-scheme: light)" srcset="logo_kit/png/1024/finnote-lockup-horizontal-brand-color-1024.png" />
+    <img src="logo_kit/png/1024/finnote-lockup-horizontal-brand-color-1024.png" alt="FinNote" width="220" />
+  </picture>
+</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Kotlin-2.2.0-3F6F53?style=flat" alt="Kotlin 2.2.0" />
@@ -15,6 +19,10 @@
 </p>
 
 <h3 align="center"><a href="https://github.com/kuenobaikbanget/finnote/releases/latest"><ins>Download APK</ins></a> &nbsp;·&nbsp; <a href="#fitur"><ins>Fitur</ins></a> &nbsp;·&nbsp; <a href="#pengembangan"><ins>Pengembangan</ins></a></h3>
+
+<p align="center"><img src="docs/assets/finnote-hero-energetic.gif" width="300" alt="FinNote Motion Preview" /></p>
+
+<p align="center"><sub><a href="docs/assets/finnote-promo-9x16.mp4">Tonton versi HD dengan audio (MP4)</a></sub></p>
 
 ## Fitur
 
@@ -135,6 +143,6 @@ app/src/main/java/com/app/finnote/
   ui/            fragment, ViewModel, komponen Home
   util/          tema
 app/src/main/res/layout/   layar XML
-docs/assets/               GIF showcase README
+docs/assets/               GIF showcase dan motion preview
 logo_kit/                  simbol, lockup, dan ikon
 ```
