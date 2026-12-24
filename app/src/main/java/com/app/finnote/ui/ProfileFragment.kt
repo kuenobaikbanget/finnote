@@ -20,17 +20,29 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
-import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.textfield.TextInputLayout
+import androidx.fragment.app.viewModels
 import com.app.finnote.R
 import com.app.finnote.data.DataStore
+import com.app.finnote.ui.component.TopBarEffects
+import com.app.finnote.ui.haptic.HapticEvent
+import com.app.finnote.ui.haptic.setOnHapticClickListener
+import com.app.finnote.ui.viewmodel.TransactionViewModel
+import com.app.finnote.ui.viewmodel.vmFactory
+import com.app.finnote.util.ThemeManager
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.switchmaterial.SwitchMaterial
+import com.google.android.material.textfield.TextInputLayout
 
 class ProfileFragment : Fragment() {
 
     private var editDialog: BottomSheetDialog? = null
     private var pendingAvatarUri: Uri? = null
+
+    private val viewModel: TransactionViewModel by viewModels { vmFactory }
 
     // Galeri picker
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -54,11 +66,28 @@ class ProfileFragment : Fragment() {
         bindProfile(view)
         bindStats(view)
 
-        // Tap area nama → buka sheet edit profil
-        view.findViewById<View>(R.id.profileCard).setOnClickListener { showEditDialog() }
-        view.findViewById<View>(R.id.tvProfileName).setOnClickListener { showEditDialog() }
+        // Tap area nama / tombol pill Edit → buka sheet edit profil
+        view.findViewById<View>(R.id.cardProfileEditPill)?.setOnHapticClickListener { showEditDialog() }
+        view.findViewById<View>(R.id.profileCard).setOnHapticClickListener { showEditDialog() }
+        view.findViewById<View>(R.id.tvProfileName).setOnHapticClickListener { showEditDialog() }
         // Tap avatar → langsung buka sheet edit profil (avatar di card adalah FrameLayout yang clickable)
-        view.findViewById<View>(R.id.avatarContainer).setOnClickListener { showEditDialog() }
+        view.findViewById<View>(R.id.avatarContainer).setOnHapticClickListener { showEditDialog() }
+
+        bindAppearance(view)
+    }
+
+    private fun bindAppearance(view: View) {
+        val row = view.findViewById<View>(R.id.rowDarkMode) ?: return
+        val darkSwitch = view.findViewById<SwitchMaterial>(R.id.switchDarkMode) ?: return
+        // Status awal = tema efektif saat ini; listener dipasang setelahnya agar tidak menyimpan ulang.
+        darkSwitch.isChecked = ThemeManager.isDark(requireContext())
+        darkSwitch.setOnCheckedChangeListener { _, checked ->
+            val mode = if (checked) DataStore.THEME_DARK else DataStore.THEME_LIGHT
+            viewModel.setThemeMode(mode)
+            ThemeManager.apply(mode)
+        }
+        // Baris penuh jadi target sentuh: teruskan ke switch agar haptic + state konsisten.
+        row.setOnHapticClickListener { darkSwitch.toggle() }
     }
 
     private fun bindProfile(view: View) {
@@ -66,7 +95,7 @@ class ProfileFragment : Fragment() {
         val tvJoined = view.findViewById<TextView>(R.id.tvProfileJoined)
         val ivProfile = view.findViewById<ImageView>(R.id.ivProfile)
 
-        val name = DataStore.getUserName()
+        val name = viewModel.getUserName()
         if (name.isBlank()) {
             // State belum diisi: tampil sebagai placeholder muted, bukan bold hitam
             tvName.text = getString(R.string.profile_setup_name_hint)
@@ -80,7 +109,7 @@ class ProfileFragment : Fragment() {
             tvName.textSize = 18f
         }
 
-        val joined = DataStore.getJoinedDate()
+        val joined = viewModel.getJoinedDate()
         if (joined.isNotBlank()) {
             tvJoined.visibility = View.VISIBLE
             tvJoined.text = getString(R.string.profile_joined_format, joined)
@@ -92,7 +121,7 @@ class ProfileFragment : Fragment() {
     }
 
     private fun loadAvatar(iv: ImageView) {
-        val uri = DataStore.getAvatarUri()
+        val uri = viewModel.getAvatarUri()
         if (uri != null) {
             try {
                 iv.setImageURI(Uri.parse(uri))
@@ -105,33 +134,35 @@ class ProfileFragment : Fragment() {
     }
 
     private fun applyProfileInsets(view: View) {
-        val titlePage = view.findViewById<View>(R.id.tvTitlePage)
-        val initialTopMargin = (titlePage.layoutParams as ViewGroup.MarginLayoutParams).topMargin
-        ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
-            val statusBars = insets.getInsets(WindowInsetsCompat.Type.statusBars())
-            titlePage.layoutParams = (titlePage.layoutParams as ViewGroup.MarginLayoutParams).apply {
-                topMargin = initialTopMargin + (statusBars.top / 2)
-            }
-            insets
-        }
-        ViewCompat.requestApplyInsets(view)
+        val header = view.findViewById<View>(R.id.headerContainer)
+        val headerContent = view.findViewById<View>(R.id.headerContent)
+        val scrollContent = view.findViewById<View>(R.id.profileContent)
+        val scrollView = view.findViewById<NestedScrollView>(R.id.profileScrollView)
+        val leftPill = view.findViewById<MaterialCardView>(R.id.cardProfileLeftPill)
+
+        TopBarEffects.applyPinnedHeaderInsets(header, scrollContent)
+        TopBarEffects.bindFloatingHeaderOnScroll(
+            scrollView = scrollView,
+            headerContent = headerContent,
+            leftPill = leftPill
+        )
     }
 
     private fun bindStats(view: View) {
-        val transactions = DataStore.getAll()
-        val monthKey = DataStore.getCurrentMonthKey()
-        view.findViewById<TextView>(R.id.tvTransactionCount).text =
-            getString(R.string.profile_transaction_count_format, transactions.size)
-        view.findViewById<TextView>(R.id.tvProfileTopCategory).text =
-            getTopExpenseCategory(monthKey) ?: getString(R.string.profile_top_category_empty)
+        val monthKey = viewModel.getCurrentMonthKey()
+        viewModel.transactions.observe(viewLifecycleOwner) { txList ->
+            view.findViewById<TextView>(R.id.tvTransactionCount).text =
+                getString(R.string.profile_transaction_count_format, txList.size)
+            val topCategory = txList
+                .filter { it.type == "expense" && it.date.startsWith(monthKey) }
+                .groupBy { it.category }
+                .maxByOrNull { it.value.sumOf { t -> t.amount } }
+                ?.key
+            view.findViewById<TextView>(R.id.tvProfileTopCategory).text =
+                topCategory ?: getString(R.string.profile_top_category_empty)
+        }
+        if (viewModel.transactions.value == null) viewModel.loadAll()
     }
-
-    private fun getTopExpenseCategory(monthKey: String): String? =
-        DataStore.getAll()
-            .filter { it.type == "expense" && it.date.startsWith(monthKey) }
-            .groupBy { it.category }
-            .maxByOrNull { it.value.sumOf { t -> t.amount } }
-            ?.key
 
     // ── Edit profile bottom sheet ─────────────────────────
 
@@ -161,11 +192,11 @@ class ProfileFragment : Fragment() {
         val avatarPickerCard = sheetView.findViewById<View>(R.id.avatarPickerCard)
 
         // Pre-populate
-        etName.setText(DataStore.getUserName())
+        etName.setText(viewModel.getUserName())
         etName.setSelection(etName.text?.length ?: 0)
         loadAvatar(ivEditAvatar)
 
-        avatarPickerCard.setOnClickListener { launchImagePicker() }
+        avatarPickerCard.setOnHapticClickListener { launchImagePicker() }
 
         val dialog = BottomSheetDialog(ctx).apply {
             setContentView(sheetView)
@@ -174,43 +205,34 @@ class ProfileFragment : Fragment() {
         }
         editDialog = dialog
 
-        // Konfigurasi window (warna nav bar, dsb.) harus di-set SEBELUM show(),
-        // supaya sistem tidak sempat menggambar scrim kontras transparan dulu
-        // sebelum kita override jadi putih solid.
         dialog.window?.apply {
             WindowCompat.setDecorFitsSystemWindows(this, false)
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            // Dialog window tidak otomatis punya flag ini seperti Activity, sehingga
-            // navigationBarColor di bawah tidak akan berefek tanpa baris ini.
             addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
             clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
-            // Warna nav bar putih solid (bukan transparan) supaya home indicator
-            // menyatu penuh dengan bottom sheet, tanpa efek dim/scrim di baliknya.
             navigationBarColor = ContextCompat.getColor(ctx, R.color.white)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 isNavigationBarContrastEnforced = false
             }
-            // Hilangkan hairline divider bawaan sistem antara konten & nav bar
-            // (muncul di API 28+), yang membuat seam terlihat meski warnanya sama.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 navigationBarDividerColor = ContextCompat.getColor(ctx, R.color.white)
             }
             WindowInsetsControllerCompat(this, decorView).isAppearanceLightNavigationBars = true
         }
 
-        sheetView.findViewById<MaterialButton>(R.id.btnEditProfileSave).setOnClickListener {
+        sheetView.findViewById<MaterialButton>(R.id.btnEditProfileSave).setOnHapticClickListener(HapticEvent.PrimaryAction) {
             val name = etName.text?.toString()?.trim().orEmpty()
-            DataStore.setUserName(name)
-            pendingAvatarUri?.let { 
+            viewModel.setUserName(name)
+            pendingAvatarUri?.let {
                 requireContext().contentResolver.takePersistableUriPermission(
                     it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-                DataStore.setAvatarUri(it.toString()) 
+                viewModel.setAvatarUri(it.toString())
             }
             dialog.dismiss()
             view?.let { bindProfile(it); bindStats(it) }
         }
-        sheetView.findViewById<MaterialButton>(R.id.btnEditProfileCancel).setOnClickListener {
+        sheetView.findViewById<MaterialButton>(R.id.btnEditProfileCancel).setOnHapticClickListener {
             dialog.dismiss()
         }
 

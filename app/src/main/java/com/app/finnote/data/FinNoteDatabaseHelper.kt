@@ -18,15 +18,21 @@ class FinNoteDatabaseHelper(context: Context) : SQLiteOpenHelper(
         db.execSQL(CREATE_TABLE_TRANSACTIONS)
         db.execSQL(CREATE_TABLE_MONTHLY_BUDGETS)
         db.execSQL(CREATE_TABLE_PREFERENCES)
+        RecurringStorage.createTables(db)
         seedData(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS transactions")
-        db.execSQL("DROP TABLE IF EXISTS users")
-        db.execSQL("DROP TABLE IF EXISTS monthly_budgets")
-        db.execSQL("DROP TABLE IF EXISTS preferences")
-        onCreate(db)
+        // Migrasi inkremental — data user tidak hilang
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE monthly_budgets ADD COLUMN last_operation TEXT NOT NULL DEFAULT ''")
+        }
+        if (oldVersion < 7) RecurringStorage.createTables(db)
+    }
+
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // Mencegah crash jika database di device lebih baru dari kode (misal saat pindah branch).
+        // Default super.onDowngrade() melempar SQLiteException.
     }
 
     private fun seedData(db: SQLiteDatabase) {
@@ -48,7 +54,7 @@ class FinNoteDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DATABASE_NAME = "finnote.db"
-        private const val DATABASE_VERSION = 3
+        private const val DATABASE_VERSION = 7
 
         private const val CREATE_TABLE_TRANSACTIONS = """
             CREATE TABLE transactions (
@@ -64,8 +70,9 @@ class FinNoteDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
         private const val CREATE_TABLE_MONTHLY_BUDGETS = """
             CREATE TABLE monthly_budgets (
-                month_key    TEXT PRIMARY KEY,
-                limit_amount INTEGER NOT NULL
+                month_key      TEXT PRIMARY KEY,
+                limit_amount   INTEGER NOT NULL,
+                last_operation TEXT NOT NULL DEFAULT ''
             )
         """
 

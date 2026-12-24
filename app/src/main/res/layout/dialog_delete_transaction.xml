@@ -50,6 +50,7 @@
         android:textColor="@color/text_muted_accessible"
         android:textSize="14sp" />
 
+
     <!-- Action Buttons -->
     <LinearLayout
         android:layout_width="match_parent"
@@ -78,10 +79,10 @@
             android:layout_marginStart="12dp"
             android:fontFamily="@font/inter_bold"
             android:text="@string/dialog_delete_confirm"
-            android:textColor="@color/white"
+            android:textColor="@color/on_action"
             android:textSize="14sp"
             android:textStyle="bold"
-            app:backgroundTint="@color/expense_coral_accessible"
+            app:backgroundTint="@color/selected_expense"
             app:cornerRadius="12dp" />
     </LinearLayout>
 

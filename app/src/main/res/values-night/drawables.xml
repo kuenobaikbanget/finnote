@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Keep every night-mode page on the same canvas as the navigation. -->
+    <item name="bg_home_gradient" type="drawable">@drawable/bg_add_transaction_page</item>
+    <item name="bg_transaction_surface" type="drawable">@drawable/bg_add_transaction_page</item>
+    <item name="bg_all_transactions_surface" type="drawable">@drawable/bg_add_transaction_page</item>
+    <item name="bg_transaction_detail_surface" type="drawable">@drawable/bg_add_transaction_page</item>
+</resources>

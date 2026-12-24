@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/bg_all_transactions_surface">
+
+    <ScrollView android:id="@+id/rutinScroll"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:fillViewport="true" android:clipToPadding="false">
+        <LinearLayout android:id="@+id/rutinContent"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingStart="16dp" android:paddingEnd="16dp"
+            android:paddingTop="8dp" android:paddingBottom="16dp">
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="56dp" android:gravity="center_vertical" android:orientation="horizontal">
+                <ImageButton android:id="@+id/rutinBack" style="@style/RutinIconButton"
+                    android:src="@drawable/ic_arrow_back" android:contentDescription="@string/rutin_back" />
+                <TextView android:id="@+id/rutinTitle" android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:layout_marginStart="4dp" android:text="@string/recurring_entry_name"
+                    android:fontFamily="@font/inter_bold" android:textSize="22sp" android:letterSpacing="-0.02" android:textColor="@color/black" />
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:orientation="horizontal" android:gravity="center_vertical">
+                <TextView android:id="@+id/rutinMonth" android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:fontFamily="@font/inter_bold" android:textSize="21sp" android:textColor="@color/black" />
+                <ImageButton android:id="@+id/rutinPrevious" style="@style/RutinIconButton"
+                    android:src="@drawable/ic_chevron_left" android:contentDescription="@string/rutin_previous" />
+                <ImageButton android:id="@+id/rutinNext" style="@style/RutinIconButton"
+                    android:src="@drawable/ic_chevron_right" android:contentDescription="@string/rutin_next" />
+            </LinearLayout>
+
+            <TextView android:id="@+id/rutinIntro" style="@style/RutinBody" android:layout_marginTop="4dp" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/rutinAdd"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content" android:layout_height="wrap_content" android:minHeight="48dp"
+                android:layout_marginTop="12dp" android:fontFamily="@font/inter_medium" android:textAllCaps="false"
+                android:letterSpacing="0"
+                android:text="@string/rutin_add" app:icon="@drawable/ic_add" app:iconSize="18dp" app:cornerRadius="12dp" />
+            <LinearLayout android:id="@+id/rutinRows" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+        </LinearLayout>
+    </ScrollView>
+
+    <LinearLayout android:id="@+id/rutinFooter" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="4dp" android:paddingBottom="8dp">
+        <TextView android:id="@+id/rutinFeedback" style="@style/RutinBody" android:accessibilityLiveRegion="polite" android:visibility="gone" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/rutinRetry" style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:minHeight="48dp"
+            android:textAllCaps="false" android:text="@string/rutin_retry" android:visibility="gone" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/rutinPost"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp"
+            android:textAllCaps="false" android:letterSpacing="0" android:fontFamily="@font/inter_bold"
+            android:visibility="gone" app:cornerRadius="12dp" />
+    </LinearLayout>
+</LinearLayout>

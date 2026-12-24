@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recurring_entry_name">Pengeluaran rutin</string>
+    <string name="recurring_entry_setup">Atur pengeluaran rutin</string>
+    <string name="recurring_entry_month">Pengeluaran rutin · %1$s</string>
+    <string name="recurring_entry_pending">%1$d belum dicatat · %2$s</string>
+    <string name="recurring_entry_done">Semua sudah dicatat bulan ini</string>
+    <string name="recurring_entry_open">Tinjau daftar bulanan</string>
+</resources>

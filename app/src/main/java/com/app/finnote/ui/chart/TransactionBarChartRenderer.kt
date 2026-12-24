@@ -5,6 +5,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.ColorUtils
 import com.app.finnote.R
+import com.app.finnote.model.RecurringMonth
 import com.app.finnote.model.Transaction
 import com.github.mikephil.charting.charts.BarChart
 import com.github.mikephil.charting.components.XAxis
@@ -29,6 +30,17 @@ object TransactionBarChartRenderer {
     private var barChart: BarChart? = null
     private var incomeDataSet: BarDataSet? = null
     private var expenseDataSet: BarDataSet? = null
+    // Single-pass aggregates backing both the bars and the monthly summary card,
+    // so neither re-filters the full list. Invalidated on every render().
+    private var cachedIncome = mapOf<String, Long>()
+    private var cachedExpense = mapOf<String, Long>()
+    private var lastRenderSignature: String? = null
+    private var cachedTypeface: android.graphics.Typeface? = null
+    private var typefaceLoaded = false
+
+    /** Income/expense totals for [monthKey] from the last render; (0,0) before first render. */
+    fun monthlyTotals(monthKey: String): Pair<Long, Long> =
+        (cachedIncome[monthKey] ?: 0L) to (cachedExpense[monthKey] ?: 0L)
 
     fun setOnMonthSelectedListener(listener: OnMonthSelectedListener) {
         onMonthSelectedListener = listener
@@ -47,8 +59,12 @@ object TransactionBarChartRenderer {
         return if (selectedMonthIndex in monthKeys.indices) {
             monthKeys[selectedMonthIndex]
         } else {
-            monthKeys.lastOrNull() ?: "2026-04"
+            monthKeys.lastOrNull() ?: RecurringMonth.current()
         }
+    }
+
+    fun resetSelection() {
+        selectedMonthIndex = 4
     }
 
     private fun updateHighlight() {
@@ -80,11 +96,16 @@ object TransactionBarChartRenderer {
     fun render(
         barChart: BarChart,
         transactions: List<Transaction>,
-        animate: Boolean = true
+        animate: Boolean = true,
+        offsetMonths: Int = 0
     ) {
         this.barChart = barChart
         val context = barChart.context
-        val typeface = ResourcesCompat.getFont(context, R.font.inter)
+        if (!typefaceLoaded) {
+            cachedTypeface = ResourcesCompat.getFont(context, R.font.inter)
+            typefaceLoaded = true
+        }
+        val typeface = cachedTypeface
         val incomeColor = ContextCompat.getColor(context, R.color.green)
         val expenseColor = ContextCompat.getColor(context, R.color.pale_red)
         val mutedTextColor = ContextCompat.getColor(context, R.color.text_muted_accessible)
@@ -98,31 +119,48 @@ object TransactionBarChartRenderer {
 
         for (i in 4 downTo 0) {
             val calendar = Calendar.getInstance()
-            calendar.add(Calendar.MONTH, -i)
+            calendar.add(Calendar.MONTH, -(i + offsetMonths))
             monthLabels.add(labelFormat.format(calendar.time))
             generatedMonthKeys.add(keyFormat.format(calendar.time))
         }
         monthKeys = generatedMonthKeys
         selectedMonthIndex = selectedMonthIndex.coerceIn(monthKeys.indices)
 
+        // One pass over the list; the old code filtered it 10x (2 types x 5 months).
+        val incomeSums = mutableMapOf<String, Long>()
+        val expenseSums = mutableMapOf<String, Long>()
+        for (tx in transactions) {
+            if (tx.date.length < 7) continue
+            val key = tx.date.take(7)
+            if (key !in monthKeys) continue
+            if (tx.type == "income") incomeSums[key] = (incomeSums[key] ?: 0L) + tx.amount
+            else if (tx.type == "expense") expenseSums[key] = (expenseSums[key] ?: 0L) + tx.amount
+        }
+        cachedIncome = incomeSums
+        cachedExpense = expenseSums
+
+        val signature = buildString {
+            append(offsetMonths).append('|')
+            monthKeys.joinTo(this, ",")
+            append('|')
+            monthKeys.joinTo(this, ",") { (incomeSums[it] ?: 0L).toString() }
+            append('|')
+            monthKeys.joinTo(this, ",") { (expenseSums[it] ?: 0L).toString() }
+        }
+        // Same months, same totals (e.g. revisit or duplicate emit): keep pixels, skip rebuild.
+        if (signature == lastRenderSignature && barChart.data != null) {
+            updateHighlight()
+            barChart.invalidate()
+            return
+        }
+        lastRenderSignature = signature
+
         val incomeEntries = monthKeys.mapIndexed { index, key ->
-            BarEntry(
-                index.toFloat(),
-                transactions
-                    .filter { it.type == "income" && it.date.startsWith(key) }
-                    .sumOf { it.amount }
-                    .toFloat()
-            )
+            BarEntry(index.toFloat(), (incomeSums[key] ?: 0L).toFloat())
         }
 
         val expenseEntries = monthKeys.mapIndexed { index, key ->
-            BarEntry(
-                index.toFloat(),
-                transactions
-                    .filter { it.type == "expense" && it.date.startsWith(key) }
-                    .sumOf { it.amount }
-                    .toFloat()
-            )
+            BarEntry(index.toFloat(), (expenseSums[key] ?: 0L).toFloat())
         }
 
         incomeDataSet = BarDataSet(incomeEntries, context.getString(R.string.home_income_label)).apply {
@@ -176,12 +214,14 @@ object TransactionBarChartRenderer {
                 override fun onNothingSelected() = Unit
             })
 
+            // MPAndroidChart textSize is dp-based, so scale it like the rest of the UI.
+            val scaledText = 11f * minOf(context.resources.configuration.fontScale, 1.3f)
+
             typeface?.let {
                 xAxis.typeface = it
                 axisLeft.typeface = it
                 legend.typeface = it
             }
-
             xAxis.apply {
                 valueFormatter = IndexAxisValueFormatter(monthLabels)
                 position = XAxis.XAxisPosition.BOTTOM
@@ -190,7 +230,7 @@ object TransactionBarChartRenderer {
                 setDrawGridLines(false)
                 setDrawAxisLine(false)
                 textColor = mutedTextColor
-                textSize = 11f
+                textSize = scaledText
                 yOffset = 10f
                 axisMinimum = 0f
                 axisMaximum = barData.getGroupWidth(groupSpace, barSpace) * monthLabels.size
@@ -201,7 +241,7 @@ object TransactionBarChartRenderer {
                 gridColor = dividerColor
                 setDrawAxisLine(false)
                 textColor = mutedTextColor
-                textSize = 11f
+                textSize = scaledText
                 xOffset = 10f
                 axisMinimum = 0f
                 granularity = 500000f
@@ -231,7 +271,7 @@ object TransactionBarChartRenderer {
                 setDrawInside(false)
                 yOffset = 10f
                 form = com.github.mikephil.charting.components.Legend.LegendForm.CIRCLE
-                textSize = 11f
+                textSize = scaledText
                 textColor = inkColor
 
                 val incomeEntry = com.github.mikephil.charting.components.LegendEntry().apply {

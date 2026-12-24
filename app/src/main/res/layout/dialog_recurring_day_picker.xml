@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clipToPadding="false">
+
+    <LinearLayout
+        android:id="@+id/rutinDayGrid"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/space_lg"
+        android:paddingTop="20dp"
+        android:paddingBottom="@dimen/space_lg">
+
+        <TextView
+            style="@style/RutinLabel"
+            android:accessibilityHeading="true"
+            android:layout_marginHorizontal="8dp"
+            android:layout_marginBottom="12dp"
+            android:fontFamily="@font/inter_bold"
+            android:text="@string/rutin_pick_day_title"
+            android:textSize="20sp" />
+    </LinearLayout>
+</ScrollView>

@@ -1,16 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/discardSheetContent"
+    android:id="@+id/discardSheetScroll"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_bottom_sheet_discard"
     android:clipToOutline="true"
-    android:orientation="vertical"
-    android:paddingStart="24dp"
-    android:paddingTop="10dp"
-    android:paddingEnd="24dp"
-    android:paddingBottom="24dp">
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:id="@+id/discardSheetContent"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="24dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="24dp">
 
     <View
         android:layout_width="40dp"
@@ -45,12 +51,18 @@
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnDiscardKeepEditing"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="14dp"
         android:layout_marginTop="24dp"
         android:fontFamily="@font/inter_bold"
         android:text="@string/add_transaction_discard_keep_editing"
         android:textAllCaps="false"
-        android:textColor="@color/white"
+        android:singleLine="false"
+        android:textColor="@color/on_action"
         android:textSize="14sp"
         app:backgroundTint="@color/action_green_accessible"
         app:cornerRadius="18dp"
@@ -60,14 +72,21 @@
         android:id="@+id/btnDiscardConfirm"
         style="@style/Widget.MaterialComponents.Button.TextButton"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="14dp"
         android:layout_marginTop="8dp"
         android:fontFamily="@font/inter_medium"
         android:text="@string/add_transaction_discard_confirm"
         android:textAllCaps="false"
+        android:singleLine="false"
         android:textColor="@color/expense_coral_accessible"
         android:textSize="14sp"
         app:backgroundTint="@android:color/transparent"
         app:cornerRadius="18dp"
         app:rippleColor="@color/expense_tint" />
-</LinearLayout>
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

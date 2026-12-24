@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingTop="10dp"
+    android:paddingBottom="6dp">
+
+    <TextView
+        android:id="@+id/tvDayLabel"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:accessibilityHeading="true"
+        android:fontFamily="@font/inter_medium"
+        android:textColor="@color/text_muted_accessible"
+        android:textSize="12sp"
+        tools:text="Hari ini, 14 Nov" />
+
+    <TextView
+        android:id="@+id/tvDayTotal"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:fontFamily="@font/inter_medium"
+        android:fontFeatureSettings="tnum"
+        android:textColor="@color/text_muted_accessible"
+        android:textSize="12sp"
+        tools:text="- Rp65.000" />
+
+</LinearLayout>

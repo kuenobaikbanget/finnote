@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Koreografi splash "ledger tersusun": stem tumbuh → 2 entri meluncur → koin pop. Total ±1100ms. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_finnote_symbol_animated">
+    <target
+        android:name="stem"
+        android:animation="@animator/splash_stem_grow" />
+    <target
+        android:name="stem_path"
+        android:animation="@animator/splash_stem_fade" />
+    <target
+        android:name="bar_top"
+        android:animation="@animator/splash_top_slide" />
+    <target
+        android:name="bar_top_path"
+        android:animation="@animator/splash_top_fade" />
+    <target
+        android:name="bar_mid"
+        android:animation="@animator/splash_mid_slide" />
+    <target
+        android:name="bar_mid_path"
+        android:animation="@animator/splash_mid_fade" />
+    <target
+        android:name="coin"
+        android:animation="@animator/splash_coin_pop_x" />
+    <target
+        android:name="coin"
+        android:animation="@animator/splash_coin_pop_y" />
+    <target
+        android:name="coin_path"
+        android:animation="@animator/splash_coin_fade" />
+</animated-vector>

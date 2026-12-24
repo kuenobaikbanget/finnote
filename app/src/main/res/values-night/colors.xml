@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Neutral surfaces; mint and coral retain their action and cashflow roles. -->
+    <color name="black">#EDF0F2</color>
+    <color name="white">#202427</color>
+    <color name="broken_white">#141719</color>
+    <color name="mint_cream">@color/broken_white</color>
+    <color name="deep_teal">#A4CDBB</color>
+    <color name="grey">#9AA6AC</color>
+    <color name="text_muted_accessible">#AEB9BF</color>
+    <color name="divider_mist">#394247</color>
+    <color name="mint">#293C33</color>
+    <color name="pastel_green">#344E40</color>
+    <color name="light_blue">#384A4E</color>
+    <color name="green">#98CCA9</color>
+    <color name="pale_red">#F0A4A8</color>
+    <color name="chart_income_green">@color/green</color>
+    <color name="expense_coral_accessible">@color/pale_red</color>
+    <color name="income_tint">#24392F</color>
+    <color name="expense_tint">#40292D</color>
+    <color name="status_safe_tint">@color/income_tint</color>
+    <color name="status_caution_tint">#383729</color>
+    <color name="status_exceeded_tint">@color/expense_tint</color>
+    <color name="home_gradient_start">@color/broken_white</color>
+    <color name="home_gradient_center">@color/broken_white</color>
+    <color name="surface_glow">#00000000</color>
+    <color name="on_primary">#16251D</color>
+    <color name="action_green_accessible">@color/deep_teal</color>
+    <color name="darker_green">@color/deep_teal</color>
+    <color name="selected_action">@color/deep_teal</color>
+    <color name="selected_expense">@color/pale_red</color>
+    <color name="selected_income">@color/green</color>
+    <color name="on_action">@color/on_primary</color>
+    <color name="navigation_surface">@color/broken_white</color>
+    <!-- Floating Bottom Nav (Apple Music style adapted for FinNote) -->
+    <color name="nav_pill_background">#202528</color>
+    <color name="nav_pill_border">#2EFFFFFF</color>
+    <color name="nav_tab_active_bg">#253D32</color>
+    <color name="nav_add_border">#33FFFFFF</color>
+
+    <color name="pocket_liquid_empty">#e8a58a</color>
+    <color name="pocket_liquid_low">#e3b98e</color>
+    <color name="pocket_liquid_thin">#d6cd92</color>
+    <color name="pocket_liquid_fair">#b8d99f</color>
+    <color name="pocket_liquid_roomy">#98ccaa</color>
+    <color name="pocket_liquid_full">#8cc7a6</color>
+    <color name="pocket_liquid_depth">#285a40</color>
+    <color name="pocket_liquid_ink">#0d1f2d</color>
+</resources>

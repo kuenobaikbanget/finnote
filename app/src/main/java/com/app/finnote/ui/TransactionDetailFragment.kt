@@ -9,14 +9,29 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.PopupMenu
+import androidx.appcompat.app.AlertDialog
+import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withResumed
 import com.app.finnote.R
-import com.app.finnote.data.DataStore
+import com.app.finnote.MainActivity
+import com.app.finnote.ui.component.StatusPillView
 import com.app.finnote.model.Transaction
+import com.app.finnote.ui.haptic.AppHaptics
+import com.app.finnote.ui.haptic.HapticEvent
+import com.app.finnote.ui.haptic.setOnHapticClickListener
+import com.app.finnote.ui.viewmodel.TransactionDeleteState
+import com.app.finnote.ui.viewmodel.TransactionViewModel
+import com.app.finnote.ui.viewmodel.vmFactory
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -37,6 +52,10 @@ class TransactionDetailFragment : Fragment() {
 
     private var transactionId: Int = -1
     private var transaction: Transaction? = null
+    private var deleteDialog: AlertDialog? = null
+    private var isNavigating = false
+
+    private val viewModel: TransactionViewModel by viewModels { vmFactory }
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
@@ -49,24 +68,58 @@ class TransactionDetailFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         transactionId = arguments?.getInt(ARG_TRANSACTION_ID, -1) ?: -1
+        isNavigating = false
         applyTopBarInsets(view)
 
-        transaction = DataStore.getTransactionById(transactionId)
-        if (transaction != null) {
-            setupUI(view)
-        } else {
-            parentFragmentManager.popBackStack()
-            return
+        val moreButton = view.findViewById<View>(R.id.btnMore)
+        moreButton.isEnabled = false
+        viewLifecycleOwner.lifecycleScope.launch {
+            transaction = viewModel.getTransactionById(transactionId)
+            if (transaction != null) {
+                setupUI(view)
+                renderDeleteState()
+            } else {
+                viewLifecycleOwner.lifecycle.withResumed {
+                    parentFragmentManager.popBackStack()
+                }
+            }
         }
 
-        view.findViewById<ImageView>(R.id.btnBack).setOnClickListener {
-            parentFragmentManager.popBackStack()
+        viewModel.deleteState.observe(viewLifecycleOwner) {
+            renderDeleteState()
+            renderDeleteStatus()
+            val feedback = viewModel.consumeDeleteFeedback()
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                val target = deleteDialog?.window?.decorView ?: view
+                when (feedback) {
+                    TransactionDeleteState.Deleted -> AppHaptics.perform(target, HapticEvent.Success)
+                    TransactionDeleteState.Failed -> AppHaptics.perform(target, HapticEvent.Error)
+                    else -> Unit
+                }
+            }
+            completeDeletionIfReady()
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                renderDeleteStatus()
+                completeDeletionIfReady()
+            }
         }
 
-        view.findViewById<View>(R.id.btnMore).setOnClickListener { anchor ->
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() = requestLeave { returnToPreviousSurface() }
+            })
+
+        view.findViewById<ImageView>(R.id.btnBack).setOnHapticClickListener {
+            requestLeave { returnToPreviousSurface() }
+        }
+
+        view.findViewById<View>(R.id.btnMore).setOnHapticClickListener { anchor ->
             val popup = PopupMenu(requireContext(), anchor)
             popup.menuInflater.inflate(R.menu.menu_transaction_detail, popup.menu)
             popup.setOnMenuItemClickListener { item ->
+                AppHaptics.perform(anchor, HapticEvent.Tap)
                 when (item.itemId) {
                     R.id.action_edit -> {
                         val fragment = TransactionFormFragment.newInstance(transactionId)
@@ -88,10 +141,13 @@ class TransactionDetailFragment : Fragment() {
     }
 
     private fun showDeleteConfirmationDialog() {
+        if (deleteDialog != null) return
         val dialogView = layoutInflater.inflate(R.layout.dialog_delete_transaction, null)
         val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
             .setView(dialogView)
             .show()
+        deleteDialog = dialog
+        dialog.setOnDismissListener { deleteDialog = null }
 
         dialog.window?.setBackgroundDrawable(
             ContextCompat.getDrawable(requireContext(), R.drawable.bg_dialog_delete)
@@ -115,55 +171,79 @@ class TransactionDetailFragment : Fragment() {
                 .start()
         }, 100)
 
-        btnCancel.setOnClickListener {
+        btnCancel.setOnHapticClickListener {
             dialog.dismiss()
         }
 
-        btnConfirm.setOnClickListener {
-            // Animasi scale down & fade out dialog content sebelum ditutup
-            dialogView.animate()
-                .scaleX(0.9f)
-                .scaleY(0.9f)
-                .alpha(0f)
-                .setDuration(180)
-                .setInterpolator(android.view.animation.AccelerateInterpolator())
-                .withEndAction {
-                    if (DataStore.deleteTransaction(transactionId)) {
-                        dialog.dismiss()
-                        showDeleteSuccessSnackbar()
-                        parentFragmentManager.popBackStack()
-                    }
+        btnConfirm.setOnHapticClickListener(HapticEvent.DestructiveAction) {
+            dialog.dismiss()
+            viewModel.deleteTransaction(transactionId)
+        }
+        renderDeleteState()
+    }
+
+    private fun renderDeleteState() {
+        val state = viewModel.deleteState.value
+        val busy = state == TransactionDeleteState.Deleting || state == TransactionDeleteState.Deleted
+        view?.findViewById<View>(R.id.btnMore)?.isEnabled = transaction != null && !busy
+        view?.findViewById<View>(R.id.btnBack)?.isEnabled = !busy
+        view?.findViewById<View>(R.id.tvDeleteError)?.visibility =
+            if (state == TransactionDeleteState.Failed) View.VISIBLE else View.GONE
+        deleteDialog?.apply {
+            setCancelable(!busy)
+            setCanceledOnTouchOutside(!busy)
+            findViewById<View>(R.id.btnCancelDelete)?.isEnabled = !busy
+            findViewById<TextView>(R.id.btnConfirmDelete)?.apply {
+                isEnabled = !busy
+                setText(if (busy) R.string.dialog_delete_pending else R.string.dialog_delete_confirm)
+            }
+        }
+    }
+
+    private fun renderDeleteStatus() {
+        val host = activity as? MainActivity ?: return
+        when (viewModel.deleteState.value) {
+            TransactionDeleteState.Deleting ->
+                host.showTransactionStatus(StatusPillView.Status.Loading, R.string.dialog_delete_pending)
+            TransactionDeleteState.Failed ->
+                host.showTransactionStatus(StatusPillView.Status.Error,
+                    R.string.transaction_status_delete_failed, R.string.transaction_delete_error) {
+                    if (view != null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+                        viewModel.deleteTransaction(transactionId)
                 }
-                .start()
+            else -> Unit
         }
     }
 
-    private fun showDeleteSuccessSnackbar() {
-        val view = activity?.findViewById<View>(android.R.id.content) ?: return
-        val snackbar = com.google.android.material.snackbar.Snackbar.make(
-            view,
-            "Transaksi berhasil dihapus",
-            com.google.android.material.snackbar.Snackbar.LENGTH_SHORT
-        )
-
-        val bottomNav = activity?.findViewById<View>(R.id.customBottomNav)
-        if (bottomNav != null) {
-            snackbar.anchorView = bottomNav
-        }
-
-        val snackbarView = snackbar.view
-        val params = snackbarView.layoutParams as? ViewGroup.MarginLayoutParams
-        params?.setMargins(48, 0, 48, 48)
-        snackbarView.layoutParams = params
-
-        snackbarView.background = ContextCompat.getDrawable(requireContext(), R.drawable.bg_snackbar)
-        val textView = snackbarView.findViewById<TextView>(com.google.android.material.R.id.snackbar_text)
-        textView.setTextColor(ContextCompat.getColor(requireContext(), R.color.black))
-        textView.typeface = androidx.core.content.res.ResourcesCompat.getFont(requireContext(), R.font.inter_bold)
-        textView.textSize = 14f
-
-        snackbar.show()
+    fun requestLeave(onLeave: () -> Unit) {
+        if (viewModel.deleteState.value == TransactionDeleteState.Deleting) renderDeleteStatus()
+        else if (!parentFragmentManager.isStateSaved) onLeave()
     }
+
+    private fun returnToPreviousSurface() {
+        if (parentFragmentManager.backStackEntryCount > 0) parentFragmentManager.popBackStack()
+        else parentFragmentManager.beginTransaction()
+            .replace(R.id.fragmentContainer, TransactionFragment()).commit()
+    }
+
+    private fun completeDeletionIfReady() {
+        if (viewModel.deleteState.value != TransactionDeleteState.Deleted || isNavigating ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            parentFragmentManager.isStateSaved) return
+        isNavigating = true
+        deleteDialog?.dismiss()
+        (activity as? MainActivity)?.showTransactionStatus(
+            StatusPillView.Status.Success, R.string.transaction_delete_success)
+        returnToPreviousSurface()
+    }
+
+    override fun onDestroyView() {
+        deleteDialog?.dismiss()
+        deleteDialog = null
+        if (!isNavigating) (activity as? MainActivity)?.dismissTransactionStatus()
+        super.onDestroyView()
+    }
+
 
     private fun setupUI(view: View) {
         val transaction = transaction ?: return
@@ -202,8 +282,10 @@ class TransactionDetailFragment : Fragment() {
         val tvCategoryDetail = view.findViewById<TextView>(R.id.tvCategoryDetail)
         if (transaction.category.isNotBlank()) {
             tvCategory.text = transaction.category
-            tvCategory.backgroundTintList = ColorStateList.valueOf(typeColor)
-            tvCategory.setTextColor(ContextCompat.getColor(requireContext(), R.color.white))
+            tvCategory.backgroundTintList = ContextCompat.getColorStateList(
+                requireContext(), if (isIncome) R.color.income_tint else R.color.expense_tint
+            )
+            tvCategory.setTextColor(typeColor)
             tvCategory.visibility = View.VISIBLE
             tvCategoryDetail.text = transaction.category
             tvCategoryDetail.setTextColor(typeColor)

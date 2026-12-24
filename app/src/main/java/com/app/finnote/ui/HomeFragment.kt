@@ -1,6 +1,8 @@
 package com.app.finnote.ui
 
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import android.animation.ValueAnimator
+import android.content.res.ColorStateList
 import android.os.Build
 import android.net.Uri
 import android.os.Bundle
@@ -8,36 +10,51 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.PathInterpolator
-import android.view.inputmethod.EditorInfo
-import android.widget.EditText
 import android.widget.ImageView
 import com.google.android.material.imageview.ShapeableImageView
-import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnPreDraw
 import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.viewModels
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import com.app.finnote.MainActivity
 import com.app.finnote.R
-import com.app.finnote.data.DataStore
-import com.app.finnote.ui.component.RecentTransactionsView
+import com.app.finnote.ui.component.PocketGaugeMath
+import com.app.finnote.ui.component.PocketGaugeView
+import com.app.finnote.ui.component.PocketMiniView
+import com.app.finnote.model.Transaction
+import com.app.finnote.ui.component.JejakJajanAggregation
+import com.app.finnote.ui.component.JejakJajanView
+import com.app.finnote.ui.component.PocketState
+import com.app.finnote.ui.component.TopBarEffects
+import com.app.finnote.ui.haptic.setOnHapticClickListener
+import com.app.finnote.ui.viewmodel.HomeViewModel
+import com.app.finnote.ui.viewmodel.vmFactory
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
 
 class HomeFragment : Fragment() {
-    private var recentView: RecentTransactionsView? = null
-    private var isBudgetLimitMode = false
-    private var hasPlayedHomeDataAnimation = false
+    private var jejakJajanView: JejakJajanView? = null
+    private var jejakAnchorDateKey: String = ""
+    private var jejakPeriodOffset: Int = 0
+    private var jejakSelectedDateKey: String = ""
+    private var lastSystemTodayKey: String = ""
+    private var currentTransactions: List<Transaction> = emptyList()
     private var hasBoundHomeData = false
-    private var budgetProgressAnimator: ValueAnimator? = null
-    private val cashflowInterpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
-    private val budgetProgressInterpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
-
+    private val viewModel: HomeViewModel by viewModels { vmFactory }
+    private var openingBudgetSpin = false
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
         savedInstanceState: Bundle?
@@ -47,33 +64,125 @@ class HomeFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        openingBudgetSpin = false
+        bindRecurringShortcut(view.findViewById(R.id.homeRecurringEntry)) { viewModel.getCurrentMonthKey() }
+        view.findViewById<View>(R.id.btnBudgetSpin).setOnHapticClickListener { openBudgetSpin() }
+        parentFragmentManager.setFragmentResultListener(BudgetSpinFragment.APPLIED_RESULT, viewLifecycleOwner) { _, result ->
+            val month = result.getString(BudgetSpinFragment.APPLIED_MONTH) ?: return@setFragmentResultListener
+            view.doOnPreDraw {
+                if (!isResumed) return@doOnPreDraw
+                Snackbar.make(view, getString(R.string.spin_applied, month), Snackbar.LENGTH_SHORT).apply {
+                    requireActivity().findViewById<View>(R.id.customBottomNav)?.takeIf(View::isShown)?.let { anchorView = it }
+                }.show()
+            }
+        }
 
         val tvWelcome = view.findViewById<TextView>(R.id.tvWelcome)
         val ivHomeProfile = view.findViewById<ShapeableImageView>(R.id.ivHomeProfile)
+        val btnHomeProfile = view.findViewById<View>(R.id.btnHomeProfile)
+        val btnHomeTransactions = view.findViewById<View>(R.id.btnHomeTransactions)
         applyHomeInsets(view)
         setupStickyHeaderMotion(view)
-        recentView = view.findViewById(R.id.containerRecent)
-        recentView?.setFragmentManager(parentFragmentManager, this)
-        ivHomeProfile.setOnClickListener {
+
+        val todayKey = JejakJajanAggregation.createIsoDateFormat().format(Calendar.getInstance().time)
+        lastSystemTodayKey = todayKey
+
+        if (savedInstanceState != null) {
+            val savedAnchor = savedInstanceState.getString(KEY_JEJAK_ANCHOR_DATE)
+            val savedOffset = savedInstanceState.getInt(KEY_JEJAK_PERIOD_OFFSET, 0)
+            val savedSelected = savedInstanceState.getString(KEY_JEJAK_SELECTED_DATE)
+
+            if (JejakJajanAggregation.isValidIsoDate(savedAnchor) && savedOffset <= 0) {
+                val cal = parseIsoDate(savedAnchor!!)
+                val period = JejakJajanAggregation.aggregatePeriod(emptyList(), cal, savedOffset)
+                if (period.days.any { it.dateKey == savedSelected }) {
+                    jejakAnchorDateKey = savedAnchor
+                    jejakPeriodOffset = savedOffset
+                    jejakSelectedDateKey = savedSelected!!
+                } else {
+                    resetJejakToToday(todayKey)
+                }
+            } else {
+                resetJejakToToday(todayKey)
+            }
+        } else {
+            resetJejakToToday(todayKey)
+        }
+
+        jejakJajanView = view.findViewById(R.id.containerJejakJajan)
+        jejakJajanView?.setFragmentManager(parentFragmentManager, this)
+        jejakJajanView?.listener = object : JejakJajanView.Listener {
+            override fun onPeriodChangeRequested(newOffset: Int) {
+                val clampedOffset = newOffset.coerceAtMost(0)
+                if (clampedOffset == 0) {
+                    jejakAnchorDateKey = lastSystemTodayKey
+                }
+                jejakPeriodOffset = clampedOffset
+                val anchorCal = parseIsoDate(jejakAnchorDateKey)
+                val period = JejakJajanAggregation.aggregatePeriod(currentTransactions, anchorCal, jejakPeriodOffset)
+                jejakSelectedDateKey = period.days.last().dateKey
+                updateJejakJajan()
+            }
+
+            override fun onDaySelected(dateKey: String) {
+                jejakSelectedDateKey = dateKey
+                updateJejakJajan()
+            }
+        }
+
+        btnHomeProfile.setOnHapticClickListener {
             (requireActivity() as? MainActivity)?.openProfile()
         }
-        view.findViewById<View>(R.id.fabAddTransaction).setOnClickListener {
+        val openAllTransactions = {
             parentFragmentManager.beginTransaction()
-                .replace(R.id.fragmentContainer, TransactionFormFragment())
+                .replace(R.id.fragmentContainer, AllTransactionsFragment())
                 .addToBackStack(null)
                 .commit()
+            Unit
+        }
+        btnHomeTransactions.setOnHapticClickListener { openAllTransactions() }
+        view.findViewById<View>(R.id.layoutFlow).setOnHapticClickListener { openAllTransactions() }
+
+
+        val monthKey = viewModel.getCurrentMonthKey()
+        tvWelcome.text = formatMonthYear(monthKey)
+        bindAvatar(ivHomeProfile)
+        val swipeRefresh = view.findViewById<SwipeRefreshLayout>(R.id.swipeRefresh)
+        
+        // Sesuaikan warna spinner SwipeRefreshLayout dengan palet aplikasi
+        swipeRefresh.setColorSchemeColors(
+            ContextCompat.getColor(requireContext(), R.color.action_green_accessible),
+            ContextCompat.getColor(requireContext(), R.color.deep_teal),
+            ContextCompat.getColor(requireContext(), R.color.darker_green)
+        )
+        swipeRefresh.setProgressBackgroundColorSchemeColor(
+            ContextCompat.getColor(requireContext(), R.color.white)
+        )
+        
+        viewModel.isLoading.observe(viewLifecycleOwner) { isLoading ->
+            swipeRefresh.isRefreshing = isLoading
+        }
+        
+        swipeRefresh.setOnRefreshListener {
+            viewModel.loadHomeData(viewModel.getCurrentMonthKey())
+            bindRecurringSummary(view)
         }
 
-        val firstName = DataStore.getUserName().split(" ")[0]
-        tvWelcome.text = if (firstName.isBlank()) getString(R.string.welcome_guest)
-                         else getString(R.string.welcome_user, firstName)
-        bindAvatar(ivHomeProfile)
-
-        bindHomeData(view)
+        viewModel.summary.observe(viewLifecycleOwner) { summary ->
+            if (summary.month == viewModel.getCurrentMonthKey()) {
+                bindHomeData(view, summary.income.toInt(), summary.expense, summary.limit.toInt())
+            }
+        }
+        viewModel.transactions.observe(viewLifecycleOwner) { txList ->
+            currentTransactions = txList
+            updateJejakJajan()
+        }
+        viewModel.loadHomeData(monthKey)
     }
 
+
     private fun bindAvatar(iv: ShapeableImageView) {
-        val uri = DataStore.getAvatarUri()
+        val uri = viewModel.getAvatarUri()
         if (uri != null) {
             try { iv.setImageURI(Uri.parse(uri)) } catch (_: Exception) {
                 iv.setImageResource(R.drawable.ic_photo_profile_round)
@@ -86,470 +195,334 @@ class HomeFragment : Fragment() {
     private fun applyHomeInsets(view: View) {
         val homeContent = view.findViewById<View>(R.id.homeContent)
         val layoutLogo = view.findViewById<View>(R.id.layoutLogo)
-        val initialPaddingLeft = homeContent.paddingLeft
-        val initialPaddingTop = homeContent.paddingTop
-        val initialPaddingRight = homeContent.paddingRight
-        val initialPaddingBottom = homeContent.paddingBottom
-        val headerInitialPaddingLeft = layoutLogo.paddingLeft
-        val headerInitialPaddingTop = layoutLogo.paddingTop
-        val headerInitialPaddingRight = layoutLogo.paddingRight
-        val headerInitialPaddingBottom = layoutLogo.paddingBottom
-
-        ViewCompat.setOnApplyWindowInsetsListener(layoutLogo) { header, insets ->
-            val statusBars = insets.getInsets(WindowInsetsCompat.Type.statusBars())
-            header.setPadding(
-                headerInitialPaddingLeft,
-                headerInitialPaddingTop + statusBars.top,
-                headerInitialPaddingRight,
-                headerInitialPaddingBottom
+        val swipeRefresh = view.findViewById<SwipeRefreshLayout>(R.id.swipeRefresh)
+        TopBarEffects.applyPinnedHeaderInsets(
+            header = layoutLogo,
+            scrollContent = homeContent,
+            headerHeightDp = STICKY_HEADER_HEIGHT_DP
+        ) { statusTop ->
+            swipeRefresh.setProgressViewOffset(
+                false,
+                statusTop,
+                statusTop + STICKY_HEADER_HEIGHT_DP.dpToPx() + 24.dpToPx()
             )
-            header.layoutParams = header.layoutParams.apply {
-                height = STICKY_HEADER_HEIGHT_DP.dpToPx() + statusBars.top
-            }
-            homeContent.setPadding(
-                initialPaddingLeft,
-                initialPaddingTop + statusBars.top,
-                initialPaddingRight,
-                initialPaddingBottom
-            )
-            insets
         }
-        ViewCompat.requestApplyInsets(layoutLogo)
     }
 
     private fun setupStickyHeaderMotion(view: View) {
         val homeScrollView = view.findViewById<NestedScrollView>(R.id.homeScrollView)
         val layoutLogo = view.findViewById<View>(R.id.layoutLogo)
+        val headerContent = view.findViewById<View>(R.id.headerContent)
+        val cardTopLeftPill = view.findViewById<MaterialCardView>(R.id.cardTopLeftPill)
         val ivHomeLogo = view.findViewById<ImageView>(R.id.ivHomeLogo)
         val tvHomeLogoTitle = view.findViewById<TextView>(R.id.tvHomeLogoTitle)
-        val ivHomeProfile = view.findViewById<ShapeableImageView>(R.id.ivHomeProfile)
-        val topMenuSeparator = view.findViewById<View>(R.id.topMenuSeparator)
+        val pocketGauge = view.findViewById<View>(R.id.pocketGauge)
+        val layoutHomeMini = view.findViewById<MaterialCardView>(R.id.layoutHomeMini)
+        val miniContent = (layoutHomeMini as ViewGroup).getChildAt(0)
 
-        homeScrollView.setOnScrollChangeListener { _, _, scrollY, _, _ ->
-            val progress = (scrollY / STICKY_HEADER_COMPACT_SCROLL_RANGE_DP.dpToPx().toFloat())
-                .coerceIn(0f, 1f)
-            val separatorProgress = (scrollY / TOP_MENU_SEPARATOR_FADE_RANGE_DP.dpToPx().toFloat())
-                .coerceIn(0f, 1f)
-            bindStickyHeaderProgress(
-                progress = progress,
-                separatorProgress = separatorProgress,
-                layoutLogo = layoutLogo,
-                topMenuSeparator = topMenuSeparator,
-                ivHomeLogo = ivHomeLogo,
-                tvHomeLogoTitle = tvHomeLogoTitle,
-                ivHomeProfile = ivHomeProfile
-            )
+        val compactRangePx = STICKY_HEADER_COMPACT_SCROLL_RANGE_DP.dpToPx().toFloat()
+        val miniEnterOffsetPx = 8.dpToPx().toFloat()
+        val titleYieldTranslationPx = 6.dpToPx().toFloat()
+        val titleMargins = tvHomeLogoTitle.layoutParams as ViewGroup.MarginLayoutParams
+        val titleMarginStart = titleMargins.marginStart
+        val titleMarginEnd = titleMargins.marginEnd
+        tvHomeLogoTitle.measure(
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val titleFullWidth = tvHomeLogoTitle.measuredWidth
+
+        layoutHomeMini.setOnHapticClickListener {
+            if (areSystemAnimatorsEnabled()) {
+                homeScrollView.smoothScrollTo(0, 0)
+            } else {
+                homeScrollView.scrollTo(0, 0)
+            }
+        }
+        layoutHomeMini.isClickable = false
+        layoutHomeMini.isFocusable = false
+        layoutHomeMini.translationY = miniEnterOffsetPx
+        layoutHomeMini.scaleX = MINI_COLLAPSED_SCALE
+        layoutHomeMini.scaleY = MINI_COLLAPSED_SCALE
+
+        var showingMini = false
+        var miniAnimator: ValueAnimator? = null
+        var titleAnimator: ValueAnimator? = null
+
+        layoutLogo.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                miniAnimator?.cancel()
+                titleAnimator?.cancel()
+                miniAnimator = null
+                titleAnimator = null
+            }
+        })
+
+        fun applyTitleMetrics(width: Int, marginStart: Int, marginEnd: Int) {
+            val lp = tvHomeLogoTitle.layoutParams as ViewGroup.MarginLayoutParams
+            if (lp.width != width || lp.marginStart != marginStart || lp.marginEnd != marginEnd) {
+                lp.width = width
+                lp.marginStart = marginStart
+                lp.marginEnd = marginEnd
+                tvHomeLogoTitle.layoutParams = lp
+            }
+        }
+
+        fun transitionMiniPill(show: Boolean) {
+            if (showingMini == show) return
+            showingMini = show
+            miniAnimator?.cancel()
+            titleAnimator?.cancel()
+
+            layoutHomeMini.isClickable = show
+            layoutHomeMini.isFocusable = show
+
+            if (!areSystemAnimatorsEnabled()) {
+                layoutHomeMini.alpha = if (show) 1f else 0f
+                layoutHomeMini.translationY = 0f
+                layoutHomeMini.scaleX = 1f
+                layoutHomeMini.scaleY = 1f
+                miniContent?.alpha = 1f
+                tvHomeLogoTitle.visibility = if (show) View.GONE else View.VISIBLE
+                tvHomeLogoTitle.alpha = if (show) 0f else 1f
+                tvHomeLogoTitle.translationX = 0f
+                applyTitleMetrics(ViewGroup.LayoutParams.WRAP_CONTENT, titleMarginStart, titleMarginEnd)
+                return
+            }
+
+            val fromMiniAlpha = layoutHomeMini.alpha
+            val fromMiniY = layoutHomeMini.translationY
+            val fromMiniScale = layoutHomeMini.scaleX
+            val fromTitleAlpha = tvHomeLogoTitle.alpha
+            val fromTitleX = tvHomeLogoTitle.translationX
+            val lp = tvHomeLogoTitle.layoutParams as ViewGroup.MarginLayoutParams
+            val fromTitleWidth = if (tvHomeLogoTitle.visibility == View.VISIBLE) {
+                if (lp.width >= 0) lp.width else tvHomeLogoTitle.width.takeIf { it > 0 } ?: titleFullWidth
+            } else {
+                0
+            }
+            val fromMarginStart = lp.marginStart
+            val fromMarginEnd = lp.marginEnd
+
+            if (show) {
+                // Collapse wordmark inside left pill so [F FinNote] morphs into circular [F].
+                titleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = TITLE_EXIT_MS
+                    interpolator = TopBarEffects.FAST_EXIT
+                    addUpdateListener { anim ->
+                        val t = anim.animatedValue as Float
+                        tvHomeLogoTitle.alpha = lerp(fromTitleAlpha, 0f, TopBarEffects.smoothRange(t, 0f, 0.65f))
+                        tvHomeLogoTitle.translationX = lerp(fromTitleX, -titleYieldTranslationPx, t)
+                        applyTitleMetrics(
+                            width = lerp(fromTitleWidth.toFloat(), 0f, t).toInt(),
+                            marginStart = lerp(fromMarginStart.toFloat(), 0f, t).toInt(),
+                            marginEnd = lerp(fromMarginEnd.toFloat(), 0f, t).toInt()
+                        )
+                    }
+                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            if (showingMini) tvHomeLogoTitle.visibility = View.GONE
+                        }
+                    })
+                    start()
+                }
+                miniAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = MINI_ENTER_MS
+                    interpolator = TopBarEffects.EMPHASIZED_DECEL
+                    addUpdateListener { anim ->
+                        val t = anim.animatedValue as Float
+                        layoutHomeMini.alpha = lerp(fromMiniAlpha, 1f, TopBarEffects.smoothRange(t, 0f, 0.55f))
+                        layoutHomeMini.translationY = lerp(fromMiniY, 0f, t)
+                        val s = lerp(fromMiniScale, 1f, t)
+                        layoutHomeMini.scaleX = s
+                        layoutHomeMini.scaleY = s
+                        miniContent?.alpha = TopBarEffects.smoothRange(t, 0.16f, 0.78f)
+                    }
+                    start()
+                }
+            } else {
+                miniAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = MINI_EXIT_MS
+                    interpolator = TopBarEffects.FAST_EXIT
+                    addUpdateListener { anim ->
+                        val t = anim.animatedValue as Float
+                        layoutHomeMini.alpha = lerp(fromMiniAlpha, 0f, t)
+                        layoutHomeMini.translationY = lerp(fromMiniY, miniEnterOffsetPx, t)
+                        val s = lerp(fromMiniScale, MINI_COLLAPSED_SCALE, t)
+                        layoutHomeMini.scaleX = s
+                        layoutHomeMini.scaleY = s
+                        miniContent?.alpha = 1f - t
+                    }
+                    start()
+                }
+                tvHomeLogoTitle.visibility = View.VISIBLE
+                titleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = TITLE_ENTER_MS
+                    interpolator = TopBarEffects.EMPHASIZED_DECEL
+                    addUpdateListener { anim ->
+                        val t = anim.animatedValue as Float
+                        tvHomeLogoTitle.alpha = lerp(fromTitleAlpha, 1f, TopBarEffects.smoothRange(t, 0.25f, 1f))
+                        tvHomeLogoTitle.translationX = lerp(fromTitleX, 0f, t)
+                        applyTitleMetrics(
+                            width = lerp(fromTitleWidth.toFloat(), titleFullWidth.toFloat(), t).toInt(),
+                            marginStart = lerp(fromMarginStart.toFloat(), titleMarginStart.toFloat(), t).toInt(),
+                            marginEnd = lerp(fromMarginEnd.toFloat(), titleMarginEnd.toFloat(), t).toInt()
+                        )
+                    }
+                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            if (!showingMini) {
+                                applyTitleMetrics(ViewGroup.LayoutParams.WRAP_CONTENT, titleMarginStart, titleMarginEnd)
+                            }
+                        }
+                    })
+                    start()
+                }
+            }
+        }
+
+        TopBarEffects.bindFloatingHeaderOnScroll(
+            scrollView = homeScrollView,
+            headerContent = headerContent,
+            leftPill = cardTopLeftPill
+        ) { scrollY ->
+            if (areSystemAnimatorsEnabled()) {
+                val progress = (scrollY / compactRangePx).coerceIn(0f, 1f)
+                val easedProgress = 1f - ((1f - progress) * (1f - progress))
+                val logoScale = lerp(1f, 0.92f, easedProgress)
+                ivHomeLogo.scaleX = logoScale
+                ivHomeLogo.scaleY = logoScale
+            } else {
+                ivHomeLogo.scaleX = 1f
+                ivHomeLogo.scaleY = 1f
+            }
+
+            if (pocketGauge.height > 0) {
+                val miniTriggerY = pocketGauge.top + (pocketGauge.height * MINI_ANCHOR_FRACTION).toInt() -
+                    layoutLogo.height
+                transitionMiniPill(scrollY >= miniTriggerY)
+            }
         }
     }
 
-    private fun bindStickyHeaderProgress(
-        progress: Float,
-        separatorProgress: Float,
-        layoutLogo: View,
-        topMenuSeparator: View,
-        ivHomeLogo: ImageView,
-        tvHomeLogoTitle: TextView,
-        ivHomeProfile: ShapeableImageView
-    ) {
-        val easedProgress = 1f - ((1f - progress) * (1f - progress))
-        val logoScale = lerp(1f, 0.84f, easedProgress)
-        val titleScale = lerp(1f, 0.9f, easedProgress)
-        val actionScale = lerp(1f, 0.88f, easedProgress)
-
-        topMenuSeparator.alpha = separatorProgress
-        ivHomeLogo.scaleX = logoScale
-        ivHomeLogo.scaleY = logoScale
-        tvHomeLogoTitle.scaleX = titleScale
-        tvHomeLogoTitle.scaleY = titleScale
-        tvHomeLogoTitle.translationX = lerp(0f, -4.dpToPx().toFloat(), easedProgress)
-        ivHomeProfile.scaleX = actionScale
-        ivHomeProfile.scaleY = actionScale
-    }
 
     private fun lerp(start: Float, end: Float, progress: Float): Float {
         return start + ((end - start) * progress)
     }
 
-    private fun bindHomeData(view: View) {
-        val tvIncome = view.findViewById<TextView>(R.id.tvIncome)
-        val tvExpense = view.findViewById<TextView>(R.id.tvExpense)
-        val tvMonthlyActivityTitle = view.findViewById<TextView>(R.id.tvMonthlyActivityTitle)
-        val tvBudgetUsage = view.findViewById<TextView>(R.id.tvBudgetUsage)
-        val tvBudgetRemaining = view.findViewById<TextView>(R.id.tvBudgetRemaining)
-        val tvBudgetRemainingAmount = view.findViewById<TextView>(R.id.tvBudgetRemainingAmount)
+    private fun bindHomeData(view: View, monthlyIncome: Int, expense: Long, monthlyLimit: Int) {
+        val monthlyExpense = expense.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+        val gauge = view.findViewById<PocketGaugeView>(R.id.pocketGauge)
+        val pocketMini = view.findViewById<PocketMiniView>(R.id.pocketMini)
+        val tvMiniAmount = view.findViewById<TextView>(R.id.tvHomeMiniAmount)
+        val tvStatus = view.findViewById<TextView>(R.id.tvBudgetStatus)
+        val tvAllowance = view.findViewById<TextView>(R.id.tvBudgetAllowance)
         val tvBudgetEdit = view.findViewById<TextView>(R.id.tvBudgetEdit)
-        val barIncomeComparison = view.findViewById<View>(R.id.barIncomeComparison)
-        val barExpenseComparison = view.findViewById<View>(R.id.barExpenseComparison)
-        val cardBudget = view.findViewById<View>(R.id.cardBudget)
-        val progressBudget = view.findViewById<ProgressBar>(R.id.progressBudget)
-        progressBudget.max = BUDGET_PROGRESS_MAX
-        val monthKey = DataStore.getCurrentMonthKey()
-        val monthlyLimit = DataStore.getMonthlyLimit(monthKey)
-        val monthlyIncome = DataStore.getIncomeByMonth(monthKey)
-        val monthlyExpense = DataStore.getExpenseByMonth(monthKey)
-        val remainingBudget = (monthlyLimit - monthlyExpense).coerceAtLeast(0)
-        val budgetProgress = if (monthlyLimit <= 0) {
-            0
+        tvBudgetEdit.setText(if (monthlyLimit > 0) R.string.spin_see_budget else R.string.pocket_edit_limit)
+        val remaining = (monthlyLimit - monthlyExpense).coerceAtLeast(0)
+        val overBy = if (monthlyLimit > 0) (monthlyExpense - monthlyLimit).coerceAtLeast(0) else 0
+        val state = PocketGaugeMath.stateOf(remaining, monthlyLimit, monthlyExpense)
+        val level = PocketGaugeMath.level(remaining, monthlyLimit)
+
+
+        val formattedIncome = currencyFormatter.format(monthlyIncome)
+        val formattedExpense = currencyFormatter.format(expense)
+        view.findViewById<TextView>(R.id.tvIncome).text = formattedIncome
+        view.findViewById<TextView>(R.id.tvExpense).text = formattedExpense
+        view.findViewById<View>(R.id.layoutFlow).contentDescription = getString(
+            R.string.home_flow_desc,
+            formattedIncome,
+            formattedExpense
+        )
+        view.findViewById<TextView>(R.id.tvMonthlyActivityTitle).visibility = View.GONE
+
+        gauge.bind(remaining, monthlyLimit, monthlyExpense, animate = areSystemAnimatorsEnabled())
+        pocketMini.setLevel(level)
+        tvMiniAmount.text = if (overBy > 0) {
+            getString(R.string.pocket_mini_over, PocketGaugeMath.compactRupiah(overBy))
         } else {
-            ((monthlyExpense.toFloat() / monthlyLimit.toFloat()) * 100f).toInt().coerceIn(0, 100)
-        }
-        val comparisonMax = maxOf(monthlyIncome, monthlyExpense, 1)
-        val animateHomeData = shouldAnimateHomeData()
-
-        val currencyFormatter = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("id-ID")).apply {
-            maximumFractionDigits = 0
+            PocketGaugeMath.compactRupiah(remaining)
         }
 
-        tvIncome.text = getString(R.string.summary_income, currencyFormatter.format(monthlyIncome))
-        tvExpense.text = getString(R.string.summary_expense, currencyFormatter.format(monthlyExpense))
-        tvMonthlyActivityTitle.text = getString(R.string.monthly_expense_title, formatMonthYear(monthKey))
-        tvBudgetRemainingAmount.text = if (monthlyExpense > monthlyLimit) {
-            getString(R.string.budget_over_limit_amount_format, currencyFormatter.format(monthlyExpense - monthlyLimit))
-        } else {
-            getString(R.string.budget_remaining_amount_format, currencyFormatter.format(remainingBudget))
-        }
-        bindBudgetMode(
-            tvBudgetUsage = tvBudgetUsage,
-            tvBudgetRemaining = tvBudgetRemaining,
-            progressBudget = progressBudget,
-            monthlyExpenseText = currencyFormatter.format(monthlyExpense),
-            monthlyLimitText = currencyFormatter.format(monthlyLimit),
-            budgetProgress = budgetProgress,
-            animate = animateHomeData,
-            animateFromZero = animateHomeData
+        tvStatus.setText(
+            when (state) {
+                PocketState.Roomy -> R.string.pocket_state_roomy
+                PocketState.Thin -> R.string.pocket_state_thin
+                PocketState.Low -> R.string.pocket_state_low
+                PocketState.AtLimit -> R.string.pocket_state_limit
+                PocketState.Over -> R.string.pocket_state_over
+                PocketState.Unset -> R.string.pocket_state_unset
+            }
         )
-        tvBudgetEdit.setOnClickListener {
-            showEditBudgetLimitDialog(monthKey, monthlyLimit)
+        val statusTint = when (state) {
+            PocketState.Roomy -> R.color.status_safe_tint
+            PocketState.Thin -> R.color.status_caution_tint
+            PocketState.Low, PocketState.AtLimit, PocketState.Over -> R.color.status_exceeded_tint
+            PocketState.Unset -> R.color.status_safe_tint
         }
-        cardBudget.setOnClickListener {
-            isBudgetLimitMode = !isBudgetLimitMode
-            bindBudgetMode(
-                tvBudgetUsage = tvBudgetUsage,
-                tvBudgetRemaining = tvBudgetRemaining,
-                progressBudget = progressBudget,
-                monthlyExpenseText = currencyFormatter.format(monthlyExpense),
-                monthlyLimitText = currencyFormatter.format(monthlyLimit),
-                budgetProgress = budgetProgress,
-                animate = areSystemAnimatorsEnabled(),
-                animateFromZero = false
-            )
-        }
-        bindCashflowBar(
-            barIncomeComparison,
-            monthlyIncome,
-            comparisonMax,
-            animateHomeData,
-            CASHFLOW_INCOME_START_DELAY_MS
-        )
-        bindCashflowBar(
-            barExpenseComparison,
-            monthlyExpense,
-            comparisonMax,
-            animateHomeData,
-            CASHFLOW_EXPENSE_START_DELAY_MS
-        )
-        barIncomeComparison.contentDescription = getCashflowBarDescription(
-            label = getString(R.string.home_income_label),
-            amountText = currencyFormatter.format(monthlyIncome),
-            amount = monthlyIncome,
-            maxAmount = comparisonMax
-        )
-        barExpenseComparison.contentDescription = getCashflowBarDescription(
-            label = getString(R.string.home_expense_label),
-            amountText = currencyFormatter.format(monthlyExpense),
-            amount = monthlyExpense,
-            maxAmount = comparisonMax
-        )
-        progressBudget.contentDescription = getString(R.string.budget_usage_format, currencyFormatter.format(monthlyExpense), currencyFormatter.format(monthlyLimit))
-        recentView?.bindData(DataStore.getAll())
-        hasPlayedHomeDataAnimation = true
-    }
+        tvStatus.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(requireContext(), statusTint))
 
-    private fun showEditBudgetLimitDialog(monthKey: String, currentLimit: Int) {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_budget_limit, null)
-        val input = dialogView.findViewById<EditText>(R.id.etBudgetLimit)
-        val errorText = dialogView.findViewById<TextView>(R.id.tvBudgetLimitError)
-        val checkIcon = dialogView.findViewById<ImageView>(R.id.ivBudgetLimitCheck)
-        val btnCancel = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnBudgetCancel)
-        val btnSave = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnBudgetSave)
-
-        fun rawValue(): String = (input.text?.toString() ?: "").filter { it.isDigit() }
-
-        fun formatWithDots(raw: String): String =
-            if (raw.isEmpty()) "" else raw.reversed().chunked(3).joinToString(".").reversed()
-
-        // Pre-populate with formatted value
-        val currentLimitText = if (currentLimit > 0) formatWithDots(currentLimit.toString()) else ""
-        input.setText(currentLimitText)
-        input.setSelection(input.text?.length ?: 0)
-
-        fun showError(message: String) {
-            val wasVisible = errorText.visibility == View.VISIBLE
-            errorText.text = message
-            if (!wasVisible) {
-                errorText.visibility = View.VISIBLE
-                errorText.alpha = 0f
-                errorText.animate()
-                    .alpha(1f)
-                    .setDuration(180L)
-                    .setInterpolator(PathInterpolator(0.22f, 1f, 0.36f, 1f))
-                    .start()
-            }
-            input.requestFocus()
-        }
-
-        fun clearError() {
-            if (errorText.visibility == View.VISIBLE) {
-                errorText.animate()
-                    .alpha(0f)
-                    .setDuration(140L)
-                    .setInterpolator(PathInterpolator(0.22f, 1f, 0.36f, 1f))
-                    .withEndAction {
-                        errorText.visibility = View.GONE
-                    }
-                    .start()
+        tvAllowance.text = when {
+            state == PocketState.Unset -> getString(R.string.pocket_allowance_unset)
+            overBy > 0 -> getString(R.string.pocket_allowance_over, currencyFormatter.format(overBy))
+            remaining <= 0 -> getString(R.string.pocket_allowance_none)
+            else -> {
+                val calendar = Calendar.getInstance()
+                val daysLeft = PocketGaugeMath.daysLeftInMonth(
+                    calendar.get(Calendar.DAY_OF_MONTH),
+                    calendar.getActualMaximum(Calendar.DAY_OF_MONTH)
+                )
+                getString(
+                    R.string.pocket_allowance_format,
+                    PocketGaugeMath.compactRupiah(PocketGaugeMath.dailyAllowance(remaining, daysLeft))
+                )
             }
         }
 
-        fun updateCheckIcon() {
-            val value = rawValue().toLongOrNull()
-            val showCheck = value != null && value > 0L && value <= Int.MAX_VALUE
-            if (showCheck && checkIcon?.visibility != View.VISIBLE) {
-                checkIcon?.apply {
-                    visibility = View.VISIBLE
-                    alpha = 0f
-                    animate()
-                        .alpha(1f)
-                        .setDuration(200L)
-                        .setInterpolator(PathInterpolator(0.22f, 1f, 0.36f, 1f))
-                        .start()
-                }
-            } else if (!showCheck && checkIcon?.visibility == View.VISIBLE) {
-                checkIcon?.visibility = View.GONE
-            }
-        }
-
-        // TextWatcher: thousand-separator dots + check icon + clear error
-        input.addTextChangedListener(object : android.text.TextWatcher {
-            private var isFormatting = false
-
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                if (!isFormatting) clearError()
-            }
-
-            override fun afterTextChanged(s: android.text.Editable?) {
-                if (isFormatting) return
-                isFormatting = true
-
-                val raw = (s?.toString() ?: "").filter { it.isDigit() }
-                val formatted = formatWithDots(raw)
-
-                if (formatted != s.toString()) {
-                    val oldCursor = input.selectionEnd.coerceAtMost(s?.length ?: 0)
-                    val digitsBeforeCursor = (s?.toString()?.substring(0, oldCursor) ?: "").count { it.isDigit() }
-
-                    input.setText(formatted)
-
-                    var newCursor = 0
-                    var digitsSeen = 0
-                    for (ch in formatted) {
-                        if (digitsSeen >= digitsBeforeCursor) break
-                        if (ch.isDigit()) digitsSeen++
-                        newCursor++
-                    }
-                    input.setSelection(newCursor.coerceIn(0, formatted.length))
-                }
-
-                isFormatting = false
-                updateCheckIcon()
-            }
-        })
-
-        val dialog = MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.budget_edit_title)
-            .setView(dialogView)
-            .show()
-
-        dialog.window?.setBackgroundDrawable(
-            ContextCompat.getDrawable(requireContext(), R.drawable.bg_dialog_budget_limit)
-        )
-
-        fun saveLimit() {
-            val raw = rawValue()
-            val limit = raw.toLongOrNull()
-            when {
-                limit == null || limit <= 0L -> {
-                    showError(getString(R.string.budget_edit_empty_error))
-                    return
-                }
-                limit > Int.MAX_VALUE -> {
-                    showError(getString(R.string.budget_edit_too_large_error))
-                    return
-                }
-            }
-
-            clearError()
-            DataStore.setMonthlyLimit(monthKey, limit.toInt())
-            Toast.makeText(requireContext(), R.string.budget_edit_success, Toast.LENGTH_SHORT).show()
-            view?.let { bindHomeData(it) }
-            dialog.dismiss()
-        }
-
-        btnCancel.setOnClickListener { dialog.dismiss() }
-        btnSave.setOnClickListener { saveLimit() }
-
-        input.setOnFocusChangeListener { _, hasFocus ->
-            if (hasFocus) {
-                input.selectAll()
-                clearError()
-                updateCheckIcon()
-            }
-        }
-        input.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
-                saveLimit()
-                true
-            } else {
-                false
-            }
-        }
-        input.post {
-            input.requestFocus()
-            val imm = requireContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
-                as? android.view.inputmethod.InputMethodManager
-            imm?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        tvBudgetEdit.setOnHapticClickListener {
+            if (monthlyLimit == 0) openBudgetSpin()
+            else MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.spin_active)
+                .setMessage(currencyFormatter.format(monthlyLimit))
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
         }
     }
 
-    private fun getCashflowBarDescription(
-        label: String,
-        amountText: String,
-        amount: Int,
-        maxAmount: Int
-    ): String {
-        val ratio = if (maxAmount <= 0) 0 else ((amount.toFloat() / maxAmount.toFloat()) * 100f).toInt()
-        return getString(R.string.cashflow_bar_desc, label, amountText, ratio.coerceIn(0, 100))
-    }
-
-    private fun bindBudgetMode(
-        tvBudgetUsage: TextView,
-        tvBudgetRemaining: TextView,
-        progressBudget: ProgressBar,
-        monthlyExpenseText: String,
-        monthlyLimitText: String,
-        budgetProgress: Int,
-        animate: Boolean,
-        animateFromZero: Boolean
-    ) {
-        val progressDrawableRes = if (isBudgetLimitMode) {
-            R.drawable.bg_budget_progress_limit
-        } else {
-            R.drawable.bg_budget_progress_safe
-        }
-
-        tvBudgetRemaining.text = getString(R.string.budget_remaining_caption)
-        tvBudgetUsage.text = if (isBudgetLimitMode) {
-            getString(R.string.budget_limit_label, monthlyLimitText)
-        } else {
-            getString(R.string.budget_used_label, monthlyExpenseText)
-        }
-        progressBudget.progressDrawable = ContextCompat.getDrawable(requireContext(), progressDrawableRes)
-        animateBudgetProgress(
-            progressBudget = progressBudget,
-            targetProgress = if (isBudgetLimitMode) 0 else budgetProgress,
-            animate = animate,
-            animateFromZero = animateFromZero
-        )
-    }
-
-    private fun bindCashflowBar(
-        bar: View,
-        amount: Int,
-        maxAmount: Int,
-        animate: Boolean,
-        startDelay: Long
-    ) {
-        val maxHeight = 148.dpToPx()
-        val minVisibleHeight = 12.dpToPx()
-        val targetHeight = if (amount <= 0) {
-            0
-        } else {
-            ((amount.toFloat() / maxAmount.toFloat()) * maxHeight)
-                .toInt()
-                .coerceIn(minVisibleHeight, maxHeight)
-        }
-
-        bar.layoutParams = bar.layoutParams.apply {
-            height = targetHeight
-        }
-        bar.animate().cancel()
-
-        if (targetHeight == 0) {
-            bar.scaleY = 0f
-            bar.alpha = 0f
-            return
-        }
-
-        if (!animate) {
-            bar.scaleY = 1f
-            bar.alpha = 1f
-            return
-        }
-
-        bar.scaleY = 0f
-        bar.alpha = 0.72f
-        bar.post {
-            bar.pivotY = bar.height.toFloat()
-            bar.animate()
-                .scaleY(1f)
-                .alpha(1f)
-                .setStartDelay(startDelay)
-                .setDuration(CASHFLOW_ANIMATION_DURATION_MS)
-                .setInterpolator(cashflowInterpolator)
-                .start()
-        }
-    }
-
-    private fun animateBudgetProgress(
-        progressBudget: ProgressBar,
-        targetProgress: Int,
-        animate: Boolean,
-        animateFromZero: Boolean
-    ) {
-        val targetScaledProgress = targetProgress * BUDGET_PROGRESS_SCALE
-        val startProgress = if (animateFromZero) 0 else progressBudget.progress
-        budgetProgressAnimator?.cancel()
-        if (!animate || startProgress == targetScaledProgress) {
-            progressBudget.progress = targetScaledProgress
-            return
-        }
-
-        progressBudget.progress = startProgress
-        budgetProgressAnimator = ValueAnimator.ofInt(startProgress, targetScaledProgress).apply {
-            duration = BUDGET_ANIMATION_DURATION_MS
-            interpolator = budgetProgressInterpolator
-            addUpdateListener { animator ->
-                progressBudget.progress = animator.animatedValue as Int
-            }
-            start()
-        }
-    }
-
-    private fun shouldAnimateHomeData(): Boolean {
-        return !hasPlayedHomeDataAnimation && areSystemAnimatorsEnabled()
+    private fun openBudgetSpin() {
+        if (openingBudgetSpin || parentFragmentManager.isStateSaved) return
+        openingBudgetSpin = true
+        parentFragmentManager.beginTransaction()
+            .setReorderingAllowed(true)
+            .replace(R.id.fragmentContainer, BudgetSpinFragment())
+            .addToBackStack(null)
+            .commit()
     }
 
     private fun areSystemAnimatorsEnabled(): Boolean {
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ValueAnimator.areAnimatorsEnabled()
+        } else {
+            android.provider.Settings.Global.getFloat(
+                requireContext().contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+            ) != 0f
+        }
+    }
+
+    private val currencyFormatter: NumberFormat by lazy {
+        NumberFormat.getCurrencyInstance(Locale.forLanguageTag("id-ID")).apply {
+            maximumFractionDigits = 0
+        }
     }
 
     private fun formatMonthYear(monthKey: String): String {
         return try {
-            val parsedMonth = SimpleDateFormat("yyyy-MM", Locale.US).parse(monthKey)
+            val parsedMonth = monthKeyFormat.parse(monthKey)
             if (parsedMonth != null) {
-                SimpleDateFormat("MMMM yyyy", Locale.forLanguageTag("id-ID")).format(parsedMonth)
+                monthYearFormat.format(parsedMonth)
             } else {
                 monthKey
             }
@@ -562,31 +535,108 @@ class HomeFragment : Fragment() {
         return (this * resources.displayMetrics.density).toInt()
     }
 
+    private fun bindRecurringSummary(view: View) {
+        val month = viewModel.getCurrentMonthKey()
+        val entry = view.findViewById<View>(R.id.homeRecurringEntry)
+        val title = entry.findViewById<TextView>(R.id.recurringEntryTitle)
+        val status = entry.findViewById<TextView>(R.id.recurringEntryStatus)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val items = try {
+                viewModel.recurringItems(month)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The shortcut still opens the review screen, which can retry the read.
+                title.setText(R.string.recurring_entry_name)
+                status.setText(R.string.recurring_entry_open)
+                status.visibility = View.VISIBLE
+                return@launch
+            }
+            if (items.isEmpty()) {
+                title.setText(R.string.recurring_entry_setup)
+                status.visibility = View.GONE
+            } else {
+                var pendingCount = 0
+                var pendingAmount = 0L
+                for (item in items) if (!item.recorded) {
+                    pendingCount++
+                    pendingAmount += item.expense.amount
+                }
+                title.text = getString(R.string.recurring_entry_month, formatMonthYear(month))
+                status.text = if (pendingCount == 0) getString(R.string.recurring_entry_done)
+                    else getString(R.string.recurring_entry_pending, pendingCount, currencyFormatter.format(pendingAmount))
+                status.visibility = View.VISIBLE
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        bindRecurringSummary(requireView())
+        val currentTodayKey = JejakJajanAggregation.createIsoDateFormat().format(Calendar.getInstance().time)
+        if (currentTodayKey != lastSystemTodayKey) {
+            lastSystemTodayKey = currentTodayKey
+            if (jejakPeriodOffset == 0) {
+                resetJejakToToday(currentTodayKey)
+                updateJejakJajan()
+            }
+        }
         if (hasBoundHomeData) {
-            view?.let { bindHomeData(it) }
+            view?.findViewById<TextView>(R.id.tvWelcome)?.text = formatMonthYear(viewModel.getCurrentMonthKey())
+            viewModel.loadHomeData(viewModel.getCurrentMonthKey())
         } else {
             hasBoundHomeData = true
         }
     }
 
-    override fun onDestroyView() {
-        budgetProgressAnimator?.cancel()
-        budgetProgressAnimator = null
-        super.onDestroyView()
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_JEJAK_ANCHOR_DATE, jejakAnchorDateKey)
+        outState.putInt(KEY_JEJAK_PERIOD_OFFSET, jejakPeriodOffset)
+        outState.putString(KEY_JEJAK_SELECTED_DATE, jejakSelectedDateKey)
     }
 
+    private fun resetJejakToToday(todayKey: String) {
+        jejakAnchorDateKey = todayKey
+        jejakPeriodOffset = 0
+        jejakSelectedDateKey = todayKey
+    }
+
+    private fun parseIsoDate(dateKey: String): Calendar {
+        val cal = Calendar.getInstance()
+        try {
+            val parsed = JejakJajanAggregation.createIsoDateFormat().parse(dateKey)
+            if (parsed != null) cal.time = parsed
+        } catch (_: Exception) { }
+        return JejakJajanAggregation.normalizeCalendar(cal)
+    }
+
+    private fun updateJejakJajan() {
+        val anchorCal = parseIsoDate(jejakAnchorDateKey)
+        val period = JejakJajanAggregation.aggregatePeriod(
+            transactions = currentTransactions,
+            referenceDate = anchorCal,
+            periodOffset = jejakPeriodOffset
+        )
+
+        jejakSelectedDateKey = JejakJajanAggregation.resolveSelectedDate(period, jejakSelectedDateKey)
+        jejakJajanView?.bind(period, jejakSelectedDateKey)
+    }
     companion object {
-        private const val CASHFLOW_ANIMATION_DURATION_MS = 420L
-        private const val CASHFLOW_INCOME_START_DELAY_MS = 160L
-        private const val CASHFLOW_EXPENSE_START_DELAY_MS = 280L
-        private const val BUDGET_ANIMATION_DURATION_MS = 460L
-        private const val BUDGET_PROGRESS_SCALE = 10
-        private const val BUDGET_PROGRESS_MAX = 100 * BUDGET_PROGRESS_SCALE
-        private const val STICKY_HEADER_HEIGHT_DP = 56
+        private const val STICKY_HEADER_HEIGHT_DP = TopBarEffects.HEADER_HEIGHT_DP
         private const val STICKY_HEADER_COMPACT_SCROLL_RANGE_DP = 96
-        private const val TOP_MENU_SEPARATOR_FADE_RANGE_DP = 12
+        private const val MINI_ANCHOR_FRACTION = 0.42f
+        private const val MINI_COLLAPSED_SCALE = 0.92f
+        private const val MINI_ENTER_MS = 280L
+        private const val MINI_EXIT_MS = 180L
+        private const val TITLE_ENTER_MS = 240L
+        private const val TITLE_EXIT_MS = 140L
+        private const val KEY_JEJAK_ANCHOR_DATE = "key_jejak_anchor_date"
+        private const val KEY_JEJAK_PERIOD_OFFSET = "key_jejak_period_offset"
+        private const val KEY_JEJAK_SELECTED_DATE = "key_jejak_selected_date"
+        // SimpleDateFormat isn't thread-safe, but all uses are on the main thread.
+        private val monthKeyFormat = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US)
+        private val monthYearFormat =
+            java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.forLanguageTag("id-ID"))
     }
-
 }

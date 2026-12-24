@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="spin_tint">#22322C</color>
+    <color name="spin_border">#395548</color>
+    <color name="spin_action">#AED8BE</color>
+    <color name="spin_on_action">#142925</color>
+</resources>

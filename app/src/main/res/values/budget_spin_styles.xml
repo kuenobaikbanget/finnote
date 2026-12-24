@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="spin_tint">#E5F2E9</color>
+    <color name="spin_border">#BFDFC9</color>
+    <color name="spin_action">#16392D</color>
+    <color name="spin_on_action">#FAFEFC</color>
+
+    <style name="ThemeOverlay.FinNote.SpinSheet" parent="ThemeOverlay.MaterialComponents.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.FinNote.SpinSheet</item>
+    </style>
+
+    <style name="Widget.FinNote.SpinSheet" parent="Widget.MaterialComponents.BottomSheet.Modal">
+        <item name="android:background">@drawable/bg_bottom_sheet_discard</item>
+        <item name="android:maxWidth">560dp</item>
+        <item name="shapeAppearance">@null</item>
+    </style>
+
+    <style name="Widget.FinNote.SpinButton" parent="Widget.MaterialComponents.Button">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">50dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:fontFamily">@font/inter_medium</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:singleLine">false</item>
+        <item name="android:textColor">@color/spin_on_action</item>
+        <item name="android:textSize">15sp</item>
+        <item name="backgroundTint">@color/spin_action</item>
+        <item name="cornerRadius">15dp</item>
+        <item name="iconTint">@color/spin_on_action</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconSize">18dp</item>
+    </style>
+
+    <style name="Widget.FinNote.SpinSecondary" parent="Widget.FinNote.SpinButton">
+        <item name="android:textColor">@color/deep_teal</item>
+        <item name="backgroundTint">@color/white</item>
+        <item name="strokeColor">@color/divider_mist</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="iconTint">@color/deep_teal</item>
+    </style>
+</resources>

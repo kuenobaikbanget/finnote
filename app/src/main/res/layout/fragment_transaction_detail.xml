@@ -73,6 +73,18 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/headerContainer">
 
+            <TextView
+                android:id="@+id/tvDeleteError"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:accessibilityLiveRegion="polite"
+                android:fontFamily="@font/inter_regular"
+                android:text="@string/transaction_delete_error"
+                android:textColor="@color/expense_coral_accessible"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
             <!-- Category Badge -->
             <TextView
                 android:id="@+id/tvCategory"
